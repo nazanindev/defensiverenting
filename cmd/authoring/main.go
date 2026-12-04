@@ -53,6 +53,8 @@ type srv struct {
 	bulk        *bulkRun
 	// siteURL is the public site's origin, for "view live" links.
 	siteURL string
+	// topicBoard is the topics table, kept for a minute (ADR-037 D6).
+	topicBoard boardCache
 }
 
 // jobSet tracks in-flight AI draft generations by "city/topic" key, so the
@@ -271,6 +273,19 @@ func main() {
 	mux.HandleFunc("POST /queue/{id}/approve", s.approveProposal)
 	mux.HandleFunc("POST /queue/{id}/reject", s.rejectProposal)
 	mux.HandleFunc("POST /queue/{id}/snooze", s.snoozeProposal)
+	mux.HandleFunc("GET /topics", s.topics)
+	mux.HandleFunc("GET /topics/{slug}", s.topic)
+	mux.HandleFunc("POST /topics/{slug}/publish", s.topicPublish)
+	mux.HandleFunc("POST /topics/{slug}/propose", s.topicPropose)
+	mux.HandleFunc("POST /topics/{slug}/pilot", s.topicPilot)
+	mux.HandleFunc("GET /page/{id}", s.loopPage)
+	mux.HandleFunc("POST /page/{id}/publish", s.pagePublish)
+	mux.HandleFunc("POST /page/{id}/retry", s.pageRetry)
+	mux.HandleFunc("POST /page/{id}/hold", s.pageHold)
+	mux.HandleFunc("POST /page/{id}/flag/close", s.pageFlagClose)
+	mux.HandleFunc("POST /page/{id}/todo", s.pageTodo)
+	mux.HandleFunc("POST /page/{id}/note", s.pageNote)
+	mux.HandleFunc("POST /page/{id}/note/remove", s.pageNoteRemove)
 	mux.HandleFunc("GET /coverage", s.coverage)
 	mux.HandleFunc("GET /quality", s.quality)
 	mux.HandleFunc("GET /orgs", s.orgs)

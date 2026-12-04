@@ -1,0 +1,609 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/nazanindev/defensiverenting/internal/drafting"
+	"github.com/nazanindev/defensiverenting/internal/store"
+)
+
+// loop is the page loop's seat at the command line (ADR-037). An agent in a
+// local session reads what fails, decides what to try, and hands in one
+// change at a time. This command decides what is kept: it judges the page
+// before and after each change and rolls back any change that leaves the
+// page worse or the named check still failing.
+//
+//	triage loop <topic> [-pilot] [-place <slug>,...] [-state <state>] [-json]
+//	                          the topic's table: every place and its page's state
+//	triage loop page <page-id>
+//	                          one page as the agent works it: statements, which are
+//	                          locked, the failing checks, the to-dos, the tips
+//	triage loop claim <page-id> -session <name>
+//	                          take a page for this run; a live page gets a draft
+//	                          revision first, and the draft's id is printed
+//	triage loop change <changes.json> -session <name> [-apply]
+//	                          try each change; without -apply nothing is written
+//	triage loop start <topic> -session <name> [-pilot] [-place <slug>,...]
+//	triage loop stuck <page-id> -token <token> -reason <why>
+//	                          stop on a page and say why, for a person
+//	triage loop release <page-id> -session <name>
+//	triage loop hold <page-id> -reason <why> [-until YYYY-MM-DD] -by <name>
+//
+
+func loop(ctx context.Context, pg *store.PG, args []string) {
+	if len(args) == 0 {
+		usage()
+	}
+	switch args[0] {
+	case "page":
+		loopPage(ctx, pg, args[1:])
+	case "start":
+		loopStart(ctx, pg, args[1:])
+	case "claim":
+		loopClaim(ctx, pg, args[1:])
+	case "change":
+		loopChange(ctx, pg, args[1:])
+	case "stuck":
+		loopStuck(ctx, pg, args[1:])
+	case "release":
+		loopRelease(ctx, pg, args[1:])
+	case "hold":
+		loopHold(ctx, pg, args[1:])
+	default:
+		loopTopic(ctx, pg, args)
+	}
+}
+
+// idAndFlags reads a leading page id and parses the rest as flags.
+func idAndFlags(fs *flag.FlagSet, args []string) int64 {
+	if len(args) == 0 {
+		fatal(fmt.Errorf("%s: name a page id", fs.Name()))
+	}
+	id, err := strconv.ParseInt(args[0], 10, 64)
+	if err != nil {
+		fatal(fmt.Errorf("%s: page id: %w", fs.Name(), err))
+	}
+	if err := fs.Parse(args[1:]); err != nil {
+		fatal(err)
+	}
+	return id
+}
+
+type loopRow struct {
+	Place         string `json:"place"`
+	PlaceSlug     string `json:"place_slug"`
+	PageID        int64  `json:"page_id,omitempty"`
+	LiveID        int64  `json:"live_id,omitempty"`
+	Status        string `json:"status,omitempty"`
+	State         string `json:"state"`
+	Why           string `json:"why,omitempty"`
+	Fails         int    `json:"fails"`
+	Unread        int    `json:"unread,omitempty"`
+	Gaps          int    `json:"gaps,omitempty"`
+	ClaimsChanged int    `json:"claims_changed,omitempty"`
+	LawChanged    bool   `json:"law_changed,omitempty"`
+	ClaimedBy     string `json:"claimed_by,omitempty"`
+	Kept          int    `json:"kept,omitempty"`
+	Discarded     int    `json:"discarded,omitempty"`
+}
+
+func loopTopic(ctx context.Context, pg *store.PG, args []string) {
+	topic := args[0]
+	fs := flag.NewFlagSet("loop", flag.ExitOnError)
+	pilot := fs.Bool("pilot", false, "only the three pilot states")
+	place := fs.String("place", "", "only these places, comma separated slugs")
+	state := fs.String("state", "", "only pages in this state: done, ready, fixing, stuck, held, none")
+	asJSON := fs.Bool("json", false, "print JSON")
+	if err := fs.Parse(args[1:]); err != nil {
+		fatal(err)
+	}
+	pages, err := pg.TopicPages(ctx, topic)
+	if err != nil {
+		fatal(err)
+	}
+	var want []string
+	if *pilot {
+		want = store.PilotPlaces
+	}
+	if *place != "" {
+		want = strings.Split(*place, ",")
+	}
+	var rows []loopRow
+	seen := map[string]bool{}
+	for _, p := range pages {
+		seen[p.PlaceSlug] = true
+		if len(want) > 0 && !slices.Contains(want, p.PlaceSlug) {
+			continue
+		}
+		if *state != "" && p.State != *state {
+			continue
+		}
+		rows = append(rows, loopRow{Place: p.Place, PlaceSlug: p.PlaceSlug, PageID: p.PageID, LiveID: p.LiveID, Status: p.Status,
+			State: p.State, Why: p.Why, Fails: p.Fails, Unread: p.Unread, Gaps: len(p.Gaps), ClaimsChanged: p.ClaimsChanged,
+			LawChanged: p.LawChanged, ClaimedBy: p.ClaimedBy, Kept: p.Kept, Discarded: p.Discarded})
+	}
+	for _, w := range want {
+		if !seen[w] {
+			fmt.Fprintf(os.Stderr, "note: no place %q on this topic\n", w)
+		}
+	}
+	if *asJSON {
+		emit(rows)
+		return
+	}
+	c := store.CountTopic(topic, topic, pages)
+	fmt.Printf("%s: %d of %d done · %d ready · %d being fixed · %d stuck · %d held · %d law changed\n",
+		topic, c.Done, c.Places, c.Ready, c.Fixing, c.Stuck, c.Held, c.LawChanged)
+	passed, err := pg.PilotOf(ctx, topic)
+	if err != nil {
+		fatal(err)
+	}
+	if passed.At == nil {
+		fmt.Printf("pilot not passed: only %s can be claimed\n\n", strings.Join(store.PilotPlaces, ", "))
+	} else {
+		fmt.Printf("pilot passed by %s on %s\n\n", passed.By, passed.At.Format("2006-01-02"))
+	}
+	for _, r := range rows {
+		id := "-"
+		if r.PageID != 0 {
+			id = strconv.FormatInt(r.PageID, 10)
+			if r.Status == "published" {
+				id += " live"
+			}
+		}
+		line := fmt.Sprintf("%-22s %-7s %-12s", r.Place, r.State, id)
+		switch {
+		case r.Why != "":
+			line += " " + r.Why
+		case r.State == store.PageFixing && r.PageID != 0:
+			line += fmt.Sprintf(" %d fail, %d unread, %d gaps", r.Fails, r.Unread, r.Gaps)
+		case r.State == store.PageReady && r.ClaimsChanged > 0:
+			line += fmt.Sprintf(" %d claims changed", r.ClaimsChanged)
+		}
+		if r.ClaimedBy != "" {
+			line += " [claimed by " + r.ClaimedBy + "]"
+		}
+		fmt.Println(strings.TrimRight(line, " "))
+	}
+}
+
+type loopStatement struct {
+	Position  int           `json:"position"`
+	Key       string        `json:"key"`
+	Locked    bool          `json:"locked"`
+	BodyMD    string        `json:"body_md"`
+	Concept   string        `json:"concept,omitempty"`
+	Stage     string        `json:"stage,omitempty"`
+	Citations []citationOut `json:"citations"`
+	Fails     []loopFinding `json:"fails,omitempty"`
+	Todos     []noteOut     `json:"todos,omitempty"`
+	Notes     []string      `json:"notes,omitempty"`
+	Tips      []string      `json:"tips,omitempty"`
+}
+
+type loopFinding struct {
+	Check  string `json:"check"`
+	Group  string `json:"group"`
+	Part   string `json:"shape_part,omitempty"`
+	Detail string `json:"detail"`
+	Hint   bool   `json:"hint,omitempty"`
+}
+
+type loopPageOut struct {
+	PageID        int64                `json:"page_id"`
+	Status        string               `json:"status"`
+	Topic         string               `json:"topic"`
+	Place         string               `json:"place"`
+	Title         string               `json:"title"`
+	LiveID        int64                `json:"live_id,omitempty"`
+	ClaimedBy     string               `json:"claimed_by,omitempty"`
+	StuckReason   string               `json:"stuck_reason,omitempty"`
+	PageFails     []loopFinding        `json:"page_fails,omitempty"`
+	Gaps          []store.AuditConcept `json:"gaps,omitempty"`
+	PageTodos     []pageFlagOut        `json:"page_todos,omitempty"`
+	PageNotes     []string             `json:"page_notes,omitempty"`
+	Statements    []loopStatement      `json:"statements"`
+	RecentDiscard []string             `json:"recent_discards,omitempty"`
+}
+
+func finding(f store.AuditFinding) loopFinding {
+	return loopFinding{Check: f.Code, Group: f.Group, Part: f.Part, Detail: f.Detail, Hint: f.Hint}
+}
+
+func loopPage(ctx context.Context, pg *store.PG, args []string) {
+	id := idAndFlags(flag.NewFlagSet("loop page", flag.ExitOnError), args)
+	pw, err := pg.AuthorGetPlaybook(ctx, id)
+	if err != nil {
+		fatal(err)
+	}
+	audit, err := pg.AuditPage(ctx, id)
+	if err != nil {
+		fatal(err)
+	}
+	work, err := pg.PageWork(ctx, id)
+	if err != nil {
+		fatal(err)
+	}
+	out := loopPageOut{PageID: id, Status: pw.Status, Topic: pw.Topic.Slug, Place: pw.Jurisdiction.Slug, Title: pw.Title,
+		ClaimedBy: work.ClaimedBy, StuckReason: work.StuckReason, Gaps: audit.Gaps}
+	byKey := map[string][]loopFinding{}
+	for _, f := range audit.Findings {
+		if f.Key == "" {
+			out.PageFails = append(out.PageFails, finding(f))
+			continue
+		}
+		byKey[f.Key] = append(byKey[f.Key], finding(f))
+	}
+	flags, err := pg.OpenPageFlags(ctx, id)
+	if err != nil {
+		fatal(err)
+	}
+	for _, f := range flags {
+		out.PageTodos = append(out.PageTodos, pageFlagOut{ID: f.ID, PlaybookID: f.PlaybookID, Kind: f.Kind, Note: f.Note, Keys: f.Keys, FiledBy: f.FiledBy})
+	}
+	todoRows, err := pg.ListProposalsByReason(ctx, "pending", "note")
+	if err != nil {
+		fatal(err)
+	}
+	todos := map[string][]noteOut{}
+	for _, r := range todoRows {
+		if r.TargetPlaybookID != id {
+			continue
+		}
+		var f store.ReviewerFlagEvidence
+		if json.Unmarshal(r.Evidence, &f) == nil {
+			todos[r.StatementKey] = append(todos[r.StatementKey], noteOut{ID: r.ID, Note: f.Note})
+		}
+	}
+	refs, err := pg.ReferenceNotes(ctx, audit.Keys)
+	if err != nil {
+		fatal(err)
+	}
+	tips := map[string][]string{}
+	for _, a := range pw.Advice {
+		if a.StatementKey == "" {
+			out.PageNotes = append(out.PageNotes, a.Slug)
+			continue
+		}
+		tips[a.StatementKey] = append(tips[a.StatementKey], a.Slug)
+	}
+	for i, st := range pw.Statements {
+		so := loopStatement{Position: i + 1, Key: st.Key, Locked: !audit.Unlocked[st.Key], BodyMD: st.BodyMD, Concept: st.ConceptSlug,
+			Stage: st.Stage, Fails: byKey[st.Key], Todos: todos[st.Key], Tips: tips[st.Key]}
+		for _, n := range refs[st.Key] {
+			so.Notes = append(so.Notes, n.Body)
+		}
+		for _, c := range st.Citations {
+			so.Citations = append(so.Citations, citationOut{URL: c.SourceURL, Publisher: c.Publisher, Kind: c.SourceKind, Locator: c.Locator, Quote: c.Quote})
+		}
+		out.Statements = append(out.Statements, so)
+	}
+	steps, err := pg.PageSteps(ctx, id)
+	if err != nil {
+		fatal(err)
+	}
+	seen := map[int64]bool{}
+	for _, s := range steps {
+		if s.Kept || seen[s.ChangeID] || len(out.RecentDiscard) >= 5 {
+			continue
+		}
+		seen[s.ChangeID] = true
+		out.RecentDiscard = append(out.RecentDiscard, fmt.Sprintf("%s for %s: %s", s.Kind, s.Check, s.Why))
+	}
+	emit(out)
+}
+
+func loopClaim(ctx context.Context, pg *store.PG, args []string) {
+	fs := flag.NewFlagSet("loop claim", flag.ExitOnError)
+	session := fs.String("session", "", "the name of this run")
+	id := idAndFlags(fs, args)
+	if *session == "" {
+		fatal(errors.New("loop claim: -session names this run"))
+	}
+	draft, err := claimDraft(ctx, pg, id, *session)
+	if err != nil {
+		fatal(err)
+	}
+	fmt.Printf("claimed %d for %s\n", draft, *session)
+}
+
+// claimDraft claims a page for a run and returns the draft the run works: the
+// page itself, or the draft revision of a live page, opened when there is
+// none. The claim is asked before a revision is opened, so a refused claim
+// leaves nothing behind.
+func claimDraft(ctx context.Context, pg *store.PG, id int64, session string) (int64, error) {
+	if err := pg.CheckClaim(ctx, id, session); err != nil {
+		return 0, err
+	}
+	pb, err := pg.AuthorGetPlaybook(ctx, id)
+	if err != nil {
+		return 0, err
+	}
+	draft := id
+	switch pb.Status {
+	case "draft":
+	case "published":
+		if draft, err = pg.DraftInSlot(ctx, pb.Jurisdiction.Slug, pb.Topic.Slug, pb.Language); err != nil {
+			return 0, err
+		}
+		if draft == 0 {
+			if err := pg.IngestPlaybook(ctx, revisionOf(pb, store.ActorPageLoop)); err != nil {
+				return 0, fmt.Errorf("open a revision of page %d: %w", id, err)
+			}
+			if draft, err = pg.DraftInSlot(ctx, pb.Jurisdiction.Slug, pb.Topic.Slug, pb.Language); err != nil {
+				return 0, err
+			}
+		}
+	default:
+		return 0, fmt.Errorf("page %d is %s; the loop works drafts and live pages", id, pb.Status)
+	}
+	return draft, pg.ClaimPage(ctx, draft, session)
+}
+
+// startRow is one page a run has taken, with the token of each of its three
+// agents.
+type startRow struct {
+	Place    string `json:"place"`
+	Page     int64  `json:"page"`
+	Fixer    string `json:"fixer"`
+	Research string `json:"research"`
+	Reader   string `json:"reader"`
+}
+
+// loopStart takes the pages of a topic that have work left, as many as a
+// run may hold, and gives out one token for each agent of each page. Its
+// output is the input of the page-loop workflow. A place it could not take
+// is printed with the reason.
+func loopStart(ctx context.Context, pg *store.PG, args []string) {
+	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
+		fatal(errors.New("loop start: name a topic"))
+	}
+	topic := args[0]
+	fs := flag.NewFlagSet("loop start", flag.ExitOnError)
+	session := fs.String("session", "", "the name of this run")
+	pilot := fs.Bool("pilot", false, "only the three pilot states")
+	place := fs.String("place", "", "only these places, comma separated slugs")
+	if err := fs.Parse(args[1:]); err != nil {
+		fatal(err)
+	}
+	if *session == "" {
+		fatal(errors.New("loop start: -session names this run"))
+	}
+	pages, err := pg.TopicPages(ctx, topic)
+	if err != nil {
+		fatal(err)
+	}
+	var want []string
+	if *pilot {
+		want = store.PilotPlaces
+	}
+	if *place != "" {
+		want = strings.Split(*place, ",")
+	}
+	out := []startRow{}
+	for _, p := range pages {
+		if p.PageID == 0 || p.State != store.PageFixing || (len(want) > 0 && !slices.Contains(want, p.PlaceSlug)) {
+			continue
+		}
+		if p.Fails == 0 {
+			// Only unread statements are left: the reader pass, not a run.
+			continue
+		}
+		draft, err := claimDraft(ctx, pg, p.PageID, *session)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "%s: not taken: %v\n", p.Place, err)
+			if strings.Contains(err.Error(), "already holds") {
+				break
+			}
+			continue
+		}
+		row := startRow{Place: p.Place, Page: draft}
+		for role, into := range map[string]*string{store.RoleFixer: &row.Fixer, store.RoleResearch: &row.Research, store.RoleReader: &row.Reader} {
+			if *into, err = pg.MintAgent(ctx, *session, role, draft); err != nil {
+				fatal(err)
+			}
+		}
+		out = append(out, row)
+	}
+	emit(out)
+	fmt.Fprintf(os.Stderr, "%d page(s) taken for %s\n", len(out), *session)
+}
+
+// changeFile is one change as an agent writes it: sources by URL, as on a
+// propose file.
+type changeFile struct {
+	Page          int64      `json:"page"`
+	Check         string     `json:"check"`
+	Key           string     `json:"key,omitempty"`
+	Why           string     `json:"why,omitempty"`
+	Resolves      []int64    `json:"resolves,omitempty"`
+	ResolvesFlags []int64    `json:"resolves_page_todos,omitempty"`
+	Moves         []moveFile `json:"moves"`
+}
+
+type moveFile struct {
+	Kind string `json:"kind"`
+	Key  string `json:"key,omitempty"`
+	// Body, Concept, Stage and Citations are the short forms for words,
+	// label and quote moves. Statement carries a whole statement for claim,
+	// add and merge, followers included.
+	Body      string                   `json:"body,omitempty"`
+	Concept   string                   `json:"concept,omitempty"`
+	Stage     string                   `json:"stage,omitempty"`
+	Citations []store.ProposedCitation `json:"citations,omitempty"`
+	Statement *store.ProposedStatement `json:"statement,omitempty"`
+	MergeKey  string                   `json:"merge_key,omitempty"`
+	After     string                   `json:"after,omitempty"`
+	Order     []string                 `json:"order,omitempty"`
+	Advice    string                   `json:"advice,omitempty"`
+}
+
+func loopChange(ctx context.Context, pg *store.PG, args []string) {
+	if len(args) == 0 {
+		fatal(errors.New("loop change: name a changes file"))
+	}
+	path := args[0]
+	fs := flag.NewFlagSet("loop change", flag.ExitOnError)
+	token := fs.String("token", "", "the token this agent was given")
+	apply := fs.Bool("apply", false, "write the kept changes; default judges them and writes nothing")
+	if err := fs.Parse(args[1:]); err != nil {
+		fatal(err)
+	}
+	agent, err := pg.AgentOf(ctx, *token)
+	if err != nil {
+		fatal(err)
+	}
+	raw, err := os.ReadFile(path) // #nosec G304 G703 -- the file named on the command line is the job
+	if err != nil {
+		fatal(err)
+	}
+	var changes []changeFile
+	if err := json.Unmarshal(raw, &changes); err != nil {
+		fatal(fmt.Errorf("decode %s: %w", path, err))
+	}
+	editorial, err := pg.GetEditorialSource(ctx)
+	if err != nil {
+		fatal(err)
+	}
+	var urls []string
+	for _, c := range changes {
+		for _, m := range c.Moves {
+			for _, pc := range m.Citations {
+				urls = append(urls, pc.URL)
+			}
+			if m.Statement != nil {
+				urls = append(urls, proposedURLs(*m.Statement)...)
+			}
+		}
+	}
+	check := drafting.PrefetchedQuoteCheck(urls, fetchWorkers)
+
+	kept, discarded := 0, 0
+	for n, cf := range changes {
+		if cf.Page != agent.Page {
+			fatal(fmt.Errorf("change %d is for page %d; this token works page %d only", n+1, cf.Page, agent.Page))
+		}
+		pb, err := pg.AuthorGetPlaybook(ctx, cf.Page)
+		if err != nil {
+			fatal(fmt.Errorf("change %d: page %d: %w", n+1, cf.Page, err))
+		}
+		resolve := func(ps store.ProposedStatement) (store.IngestStatementParams, error) {
+			return drafting.ResolveStatement(ctx, pg, check, ps, ps.BodyMD, editorial.ID, &pb.Jurisdiction.ID, 0, store.ActorPageLoop, store.ActorPageLoop)
+		}
+		c := store.Change{PlaybookID: cf.Page, Check: cf.Check, CheckKey: cf.Key, Resolves: cf.Resolves, ResolvesFlags: cf.ResolvesFlags,
+			By: store.ActorPageLoop, Session: agent.Session, Role: agent.Role, Why: cf.Why, DryRun: !*apply}
+		var bad error
+		for i, mf := range cf.Moves {
+			m := store.Move{Kind: mf.Kind, Key: mf.Key, MergeKey: mf.MergeKey, After: mf.After, Order: mf.Order, Advice: mf.Advice}
+			ps := store.ProposedStatement{BodyMD: mf.Body, Concept: mf.Concept, Stage: mf.Stage, Citations: mf.Citations}
+			if mf.Statement != nil {
+				ps = *mf.Statement
+			}
+			if m.Statement, err = resolve(ps); err != nil {
+				bad = fmt.Errorf("move %d: %w", i+1, err)
+				break
+			}
+			for j, f := range ps.Followers {
+				fs, err := resolve(f)
+				if err != nil {
+					bad = fmt.Errorf("move %d, follower %d: %w", i+1, j+1, err)
+					break
+				}
+				m.Followers = append(m.Followers, fs)
+			}
+			c.Moves = append(c.Moves, m)
+		}
+		label := fmt.Sprintf("change %d · page %d · %s", n+1, cf.Page, cf.Check)
+		if bad != nil {
+			discarded++
+			fmt.Printf("%s\n    not tried: %v\n", label, bad)
+			continue
+		}
+		res, err := pg.ApplyChange(ctx, c)
+		if err != nil {
+			fatal(fmt.Errorf("%s: %w", label, err))
+		}
+		switch {
+		case res.Kept && *apply:
+			kept++
+			fmt.Printf("%s\n    kept: failing checks %d -> %d\n", label, res.FailsBefore, res.FailsAfter)
+		case res.Kept:
+			kept++
+			fmt.Printf("%s\n    would be kept: failing checks %d -> %d\n", label, res.FailsBefore, res.FailsAfter)
+		default:
+			discarded++
+			fmt.Printf("%s\n    discarded: %s\n", label, res.Why)
+			if res.Stop {
+				fmt.Printf("    STOP: record page %d as stuck (triage loop stuck %d -token ... -reason ...)\n", cf.Page, cf.Page)
+			}
+		}
+	}
+	if *apply {
+		fmt.Printf("%d changes; %d kept; %d discarded\n", len(changes), kept, discarded)
+	} else {
+		fmt.Printf("%d changes; %d would be kept; %d would be discarded; nothing written (add -apply)\n", len(changes), kept, discarded)
+	}
+}
+
+// agentFor reads a token and holds it to its page.
+func agentFor(ctx context.Context, pg *store.PG, token string, page int64) store.LoopAgent {
+	a, err := pg.AgentOf(ctx, token)
+	if err != nil {
+		fatal(err)
+	}
+	if a.Page != page {
+		fatal(fmt.Errorf("this token works page %d only", a.Page))
+	}
+	return a
+}
+
+func loopStuck(ctx context.Context, pg *store.PG, args []string) {
+	fs := flag.NewFlagSet("loop stuck", flag.ExitOnError)
+	reason := fs.String("reason", "", "why the agent stopped, for a person: one or two short sentences")
+	token := fs.String("token", "", "the token this agent was given")
+	id := idAndFlags(fs, args)
+	agent := agentFor(ctx, pg, *token, id)
+	if err := pg.MarkPageStuck(ctx, id, agent.Session, agent.Role, *reason); err != nil {
+		fatal(err)
+	}
+	fmt.Printf("page %d is stuck: %s\n", id, strings.TrimSpace(*reason))
+}
+
+func loopRelease(ctx context.Context, pg *store.PG, args []string) {
+	fs := flag.NewFlagSet("loop release", flag.ExitOnError)
+	token := fs.String("token", "", "the token this agent was given")
+	id := idAndFlags(fs, args)
+	if err := pg.ReleasePage(ctx, id, agentFor(ctx, pg, *token, id).Session); err != nil {
+		fatal(err)
+	}
+	fmt.Printf("released %d\n", id)
+}
+
+func loopHold(ctx context.Context, pg *store.PG, args []string) {
+	fs := flag.NewFlagSet("loop hold", flag.ExitOnError)
+	reason := fs.String("reason", "", "why the page is left alone")
+	until := fs.String("until", "", "the date to look again, YYYY-MM-DD")
+	by := fs.String("by", "", "who holds it")
+	id := idAndFlags(fs, args)
+	var again *time.Time
+	if *until != "" {
+		d, err := time.Parse("2006-01-02", *until)
+		if err != nil {
+			fatal(fmt.Errorf("loop hold: -until: %w", err))
+		}
+		again = &d
+	}
+	if err := pg.HoldPage(ctx, id, *reason, again, *by); err != nil {
+		fatal(err)
+	}
+	fmt.Printf("page %d is held: %s\n", id, strings.TrimSpace(*reason))
+}

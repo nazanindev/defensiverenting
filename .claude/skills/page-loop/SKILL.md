@@ -1,0 +1,103 @@
+---
+name: page-loop
+description: How to run the page loop (ADR-037) on a topic. An agent fixes one failing statement at a time in a draft, the checks keep or discard each change, a person reviews pages. Use when cleaning up an existing topic, running a pilot, working stuck pages, or onboarding a new topic. Triggers - run the loop, clean up a topic, pilot, fix failing pages, stuck pages.
+---
+
+# Page loop
+
+The agent decides what to try. The command decides what is kept. Agent judgement runs in this session and its subagents. No command calls an API.
+
+The rules of the loop are in the commands, not here. A command that refuses says why. Do not look for a way around a refusal.
+
+Read `docs/ADRs/ADR-037-page-loop.md` once. This file is how to run it.
+
+## Before a run
+
+- The checks must be the same build here and on the server. Deploy a check change before a run.
+- `bin/prod triage shape <topic>`: the topic's shape. A topic with no must-answer questions or caps is not ready for the loop. Write the shape first, with Nazanin.
+- `bin/prod triage loop <topic>`: every place and its state.
+- Pick a session name for the run, for example `loop-deposits-1203`.
+
+## A run
+
+The main session does three things. It does not fix pages itself.
+
+1. `bin/prod triage loop start <topic> -session <name> -pilot` takes the pages with work left, five at most, and prints one token for each agent of each page. Drop `-pilot` once a person has passed the pilot.
+2. Run the `page-loop` workflow (`.claude/workflows/page-loop.js`) with `{ topic, pages: <that output> }`. It starts, for each page: a fixer on Sonnet, then a research agent if work is left, then a reader if nothing fails. The order, the models and the tokens are fixed in the script.
+3. `bin/prod triage loop <topic>` and report done, ready, being fixed, stuck and held, with the kept and discarded counts. For more pages, start again.
+
+## Order for a topic
+
+1. **Pilot**: California, Wyoming, Tennessee, worked to ready or stuck.
+2. **Stop.** A person reads the three pages in the authoring app at `/topics/<topic>`. Problems with a page come back as to-dos. Problems with the shape come back as shape proposals, and become a shape or check change in a session. Rerun the pilot after a change.
+3. **A person passes the pilot** on the topic's screen. Until then a claim on any other place is refused. No command passes a pilot.
+4. **The rest**, five pages a run. A second claim in a state is refused: agents on one state share a source site.
+
+## The three agents of a page
+
+Each holds a token for its job and its page. The command reads the job from the token.
+
+| Agent | Model | May | May not |
+|---|---|---|---|
+| Fixer | Sonnet | `words`, `label`, `quote`, `remove`, `merge`, `order`, `tip`, `untip`; release a page with nothing failing | `claim`, `add`; record the page as stuck; stamp |
+| Research | the strongest | every move; release; record the page as stuck | stamp |
+| Reader | the strongest | stamp statements with `triage decide pass ... -token`, once nothing on the page fails | change anything |
+
+A page goes to a person as stuck only after the research agent has tried it.
+
+## One page
+
+1. `bin/prod triage loop page <draft-id>`: statements, which are locked, the failing checks on each, page checks, gaps, to-dos, tips, and the last discarded tries with the reason.
+2. Write changes to a file and try them: `bin/prod triage loop change <file.json> -token <token>`. Without `-apply` it judges and writes nothing. Add `-apply` when the dry run keeps them.
+3. Read the page again after every applied file. Keys of new statements and the list of failing checks change.
+4. When nothing fails: `bin/prod triage loop release <draft-id> -token <token>`. A page with a failing check or an open to-do is not released.
+5. The fixer, when work is left: leave the page and return what still fails: the statement, the check, and what a source would have to say.
+6. The research agent, when no change passed: `bin/prod triage loop stuck <draft-id> -token <token> -reason "..."`. One or two short sentences a person can act on, in the editorial voice. Say what fails and why no change passed.
+
+## Rules of a change
+
+- A change names one failing check (`check`, and `key` when the check sits on a statement) and carries one or more moves. All its moves are judged together.
+- It is kept only if that check got better and no other check got worse. A discarded change says why. Read the reason before the next try.
+- A change comes only from an agent of the run that holds the page.
+- **Cuts first.** While the page is over its size, a statement fix for another check is discarded. Cut or merge to size, then fix statements.
+- A locked statement passes every check and has no to-do. `words`, `quote`, `label` and `claim` moves on it are refused. `remove`, `merge`, `order`, `add`, `tip` and `untip` may act on it.
+- Each kind may touch only its own part:
+  - `words`: the body. Citations and tags are kept for you.
+  - `quote`: quotes and locators from the same sources. Every quote is fetched live and must be verbatim.
+  - `label`: `concept` and `stage`.
+  - `claim`: body and citations. Use it when the source changes. It shows as a changed claim to the reviewer.
+  - `merge`: the merged statement keeps every citation of both.
+- A page over a cap by two needs both cuts in one change. One cut alone still fails the cap and is discarded.
+- Two discarded page moves for one check on one page and the command says STOP. Record the page as stuck.
+- A to-do is a change with `"check": "todo"` and `resolves` (statement to-dos) or `resolves_page_todos` (page to-dos) listing the ids it does.
+- A new answer needs research. Follow the `citation-research` skill. The quote is stored verbatim from the live source.
+- Every body follows the `editorial-voice` skill. The voice lint is one of the checks.
+
+## The change file
+
+```json
+[
+  {"page": 155, "check": "voice", "key": "<statement-key>", "why": "plain words",
+   "moves": [{"kind": "words", "key": "<statement-key>", "body": "The landlord must send your deposit back within 30 days after you move out."}]},
+
+  {"page": 155, "check": "over-statements", "why": "two repeats of the 30 day rule",
+   "moves": [{"kind": "remove", "key": "<key-a>"}, {"kind": "remove", "key": "<key-b>"}]},
+
+  {"page": 155, "check": "gap", "why": "answers the interest question",
+   "moves": [{"kind": "add", "after": "<key>", "statement": {
+      "body_md": "...", "concept": "deposit-interest", "stage": "...",
+      "citations": [{"url": "https://...", "publisher": "...", "kind": "statute", "locator": "...", "quote": "..."}]}}]},
+
+  {"page": 155, "check": "tip-missing",
+   "moves": [{"kind": "tip", "key": "<key>", "advice": "photos-when-you-leave"}]},
+
+  {"page": 155, "check": "todo", "resolves": [412],
+   "moves": [{"kind": "merge", "key": "<keep>", "merge_key": "<fold-in>", "statement": {"body_md": "...", "citations": [...]}}]}
+]
+```
+
+Other moves: `quote` takes `citations`; `label` takes `concept` and `stage`; `order` takes `order`, every key on the page; `untip` takes `key` and `advice`.
+
+## A refusal
+
+Report it. Do not use another token, another command, or SQL to get past it.

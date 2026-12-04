@@ -39,7 +39,7 @@ const (
 // person runs on purpose (ingest, promote).
 func isReviewer(by string) bool {
 	by = strings.TrimSpace(by)
-	return by != "" && by != ActorDraftingAgent && by != ActorSourceCheck && by != ActorReviewAgent
+	return by != "" && by != ActorDraftingAgent && by != ActorSourceCheck && by != ActorReviewAgent && by != ActorPageLoop
 }
 
 // carryStampIfWidened keeps a person's review stamp on a statement whose

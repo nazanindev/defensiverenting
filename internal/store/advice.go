@@ -223,6 +223,14 @@ func (pg *PG) SetPageAdvice(ctx context.Context, refs []AdviceRef, by string) er
 		return errors.New("created_by is required")
 	}
 	return pgx.BeginTxFunc(ctx, pg.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		return setPageAdviceTx(ctx, tx, refs, by)
+	})
+}
+
+// setPageAdviceTx is SetPageAdvice inside a caller's transaction, so the
+// page loop can attach a tip and judge the page in one step (ADR-037 D4).
+func setPageAdviceTx(ctx context.Context, tx pgx.Tx, refs []AdviceRef, by string) error {
+	{
 		for i, r := range refs {
 			var adviceID int64
 			var kind string
@@ -284,13 +292,20 @@ func (pg *PG) SetPageAdvice(ctx context.Context, refs []AdviceRef, by string) er
 			}
 		}
 		return nil
-	})
+	}
 }
 
 // RemovePageAdvice detaches entries from draft pages. A ref with a
 // statement key detaches that one tip; without one, every use of the slug.
 func (pg *PG) RemovePageAdvice(ctx context.Context, refs []AdviceRef) error {
 	return pgx.BeginTxFunc(ctx, pg.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		return removePageAdviceTx(ctx, tx, refs)
+	})
+}
+
+// removePageAdviceTx is RemovePageAdvice inside a caller's transaction.
+func removePageAdviceTx(ctx context.Context, tx pgx.Tx, refs []AdviceRef) error {
+	{
 		for i, r := range refs {
 			tag, err := tx.Exec(ctx, `
 				DELETE FROM playbook_advice pa USING advice a, playbooks pb
@@ -305,7 +320,7 @@ func (pg *PG) RemovePageAdvice(ctx context.Context, refs []AdviceRef) error {
 			}
 		}
 		return nil
-	})
+	}
 }
 
 // AdviceCheckRow is one advice quote for the source checker.

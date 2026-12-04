@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/nazanindev/defensiverenting/internal/drafting"
@@ -49,7 +50,15 @@ func decidePass(ctx context.Context, pg *store.PG, args []string) {
 		decidePassFile(ctx, pg, args[0], args[1:])
 		return
 	}
+	fs := flag.NewFlagSet("decide pass", flag.ExitOnError)
+	page := fs.Int64("page", 0, "only this page")
+	if err := fs.Parse(args); err != nil {
+		fatal(err)
+	}
 	items := unstamped(ctx, pg)
+	if *page != 0 {
+		items = slices.DeleteFunc(items, func(it passItem) bool { return it.PlaybookID != *page })
+	}
 	emit(items)
 	fmt.Fprintf(os.Stderr, "%d unstamped statements on draft pages with no open queue item. Read each against its sources (triage fetch <url>); write decisions.json as [{playbook_id, key, verdict: pass|leave, source_url, passage, reason}]; then triage decide pass decisions.json [-apply].\n", len(items))
 }
@@ -90,6 +99,7 @@ func unstamped(ctx context.Context, pg *store.PG) []passItem {
 func decidePassFile(ctx context.Context, pg *store.PG, path string, args []string) {
 	fs := flag.NewFlagSet("decide pass", flag.ExitOnError)
 	apply := fs.Bool("apply", false, "write the stamps; default prints them")
+	token := fs.String("token", "", "the reader's token, for a page the page loop works")
 	if err := fs.Parse(args); err != nil {
 		fatal(err)
 	}
@@ -113,6 +123,7 @@ func decidePassFile(ctx context.Context, pg *store.PG, path string, args []strin
 	}
 	check := drafting.PrefetchedQuoteCheck(urls, fetchWorkers)
 	seen, passed, left, noted := 0, 0, 0, 0
+	mayStamp := map[int64]error{}
 	for _, d := range decisions {
 		it, ok := byKey[fmt.Sprintf("%d/%s", d.PlaybookID, strings.ToLower(strings.TrimSpace(d.Key)))]
 		if !ok {
@@ -121,6 +132,16 @@ func decidePassFile(ctx context.Context, pg *store.PG, path string, args []strin
 		}
 		seen++
 		fmt.Printf("%s · statement %d\n", it.Page, it.Position)
+		// A page the loop works is read by that page's reader only, and
+		// only once nothing on it fails (ADR-037 D12).
+		if _, asked := mayStamp[it.PlaybookID]; !asked {
+			mayStamp[it.PlaybookID] = pg.ReaderMayStamp(ctx, it.PlaybookID, *token)
+		}
+		if err := mayStamp[it.PlaybookID]; err != nil {
+			left++
+			fmt.Printf("    refused: %v\n", err)
+			continue
+		}
 		why := passVerdict(ctx, d, it, check)
 		if why != "" {
 			left++

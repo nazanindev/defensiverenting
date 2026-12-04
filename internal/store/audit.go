@@ -160,67 +160,7 @@ func (pg *PG) AuditTopic(ctx context.Context, topicSlug string) (TopicAudit, err
 		return out, nil
 	}
 
-	srows, err := pg.pool.Query(ctx, `
-		SELECT ps.playbook_id, ps.position, s.key::text, s.body_md, ps.stage, COALESCE(co.slug, ''),
-		       COALESCE(src.kind, ''), COALESCE(src.url, ''), COALESCE(c.locator, ''),
-		       COALESCE(c.quote, ''),
-		       COALESCE(c.checked_at IS NOT NULL OR c.manually_verified, false),
-		       COALESCE(c.checked_via, '')
-		FROM playbook_statements ps
-		JOIN statements s ON s.id = ps.statement_id
-		LEFT JOIN concepts co ON co.id = s.concept_id
-		LEFT JOIN citations c ON c.statement_id = s.id
-		LEFT JOIN sources src ON src.id = c.source_id
-		WHERE ps.playbook_id = ANY($1)
-		ORDER BY ps.playbook_id, ps.position, c.id`, ids)
-	if err != nil {
-		return out, err
-	}
-	lastPage, lastPos := int64(-1), -1
-	for srows.Next() {
-		var pid int64
-		var pos int
-		var st AuditStatement
-		var c QualityCitation
-		if err := srows.Scan(&pid, &pos, &st.Key, &st.Body, &st.Stage, &st.Concept, &c.SourceKind, &c.URL, &c.Locator, &c.Quote, &c.Checked, &c.CheckedVia); err != nil {
-			srows.Close()
-			return out, err
-		}
-		in := inputs[pid]
-		if pid != lastPage || pos != lastPos {
-			in.Statements = append(in.Statements, st)
-			lastPage, lastPos = pid, pos
-		}
-		if c.SourceKind != "" {
-			last := &in.Statements[len(in.Statements)-1]
-			last.Citations = append(last.Citations, c)
-		}
-	}
-	srows.Close()
-	if err := srows.Err(); err != nil {
-		return out, err
-	}
-
-	nrows, err := pg.pool.Query(ctx, `
-		SELECT pa.playbook_id, a.slug, a.kind, COALESCE(a.warns, ''), COALESCE(pa.statement_key::text, '')
-		FROM playbook_advice pa
-		JOIN advice a ON a.id = pa.advice_id
-		WHERE pa.playbook_id = ANY($1) AND a.retired_at IS NULL
-		ORDER BY pa.playbook_id, pa.position, a.id`, ids)
-	if err != nil {
-		return out, err
-	}
-	for nrows.Next() {
-		var pid int64
-		var n AuditNote
-		if err := nrows.Scan(&pid, &n.Slug, &n.Kind, &n.Warns, &n.StatementKey); err != nil {
-			nrows.Close()
-			return out, err
-		}
-		inputs[pid].Notes = append(inputs[pid].Notes, n)
-	}
-	nrows.Close()
-	if err := nrows.Err(); err != nil {
+	if err := fillAuditInputs(ctx, pg.pool, inputs, ids); err != nil {
 		return out, err
 	}
 
@@ -245,13 +185,7 @@ func (pg *PG) AuditTopic(ctx context.Context, topicSlug string) (TopicAudit, err
 		lengths = append(lengths, r.Words)
 		r.Gaps = in.Gaps()
 		r.Findings = PageAuditChecks(*in)
-		for _, is := range gate[r.PageID] {
-			key := ""
-			if is.Stmt > 0 && is.Stmt <= len(in.Statements) {
-				key = in.Statements[is.Stmt-1].Key
-			}
-			r.Findings = append(r.Findings, AuditFinding{Group: AuditFinished, Code: is.Code, Stmt: is.Stmt, Key: key, Detail: is.Detail})
-		}
+		r.Findings = append(r.Findings, gateFindings(*in, gate[r.PageID])...)
 	}
 
 	// Outliers: a page far from the topic's median length is a hint that a

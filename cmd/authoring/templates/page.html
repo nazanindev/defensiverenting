@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Page.Jurisdiction.Name}} · {{.Page.Topic.Name}} · Authoring</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:wght@500;700&family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet" />
+{{template "loop-style"}}
+<style>
+  .state { margin-top: 18px; padding: 16px 0; border-top: 1px solid #e8dede; border-bottom: 1px solid #e8dede; max-width: 860px; }
+  .state p { font-size: 1rem; line-height: 1.5; }
+  .state .pill { font-size: .75rem; margin-right: 8px; }
+  .state .pill.plain { background: #ece4e4; color: #4a3a3a; }
+  .acts { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; margin-top: 14px; }
+  .acts .grow { flex: 1 1 300px; }
+  .acts input[type=text] { width: 100%; min-height: 44px; }
+  .cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 40px; }
+  .colhead { margin-top: 28px; padding-bottom: 8px; border-bottom: 1px solid #e8dede; }
+  .colhead p { font-size: .75rem; font-weight: 600; color: #7a5c5c; text-transform: uppercase; letter-spacing: .05em; }
+  .row { padding: 14px 0; border-bottom: 1px solid #f0e4e4; }
+  .row.marked { padding: 18px 0; border-bottom-color: #e8dede; }
+  .rowlabel { font-size: .75rem; font-weight: 600; color: #9b2335; letter-spacing: .05em; text-transform: uppercase; margin-bottom: 8px; }
+  .stmt { font-size: 1rem; line-height: 1.5; }
+  .row.quiet .stmt { color: #7a5c5c; font-size: .95rem; }
+  .row.marked .stmt { font-size: 1.06rem; }
+  .gone { color: #7a5c5c; font-size: .95rem; }
+  .src { margin-top: 6px; font-size: .85rem; line-height: 1.5; color: #7a5c5c; }
+  .row.marked .src { color: #1e1215; }
+  .box { margin-top: 8px; font-size: .88rem; line-height: 1.5; border-radius: 6px; padding: 8px 12px; }
+  .box.tip { background: #e6efdf; color: #24401c; }
+  .box.warn { background: #fbf0d6; color: #4a3608; }
+  .box.todo { background: #fff; border: 1px solid #c9b8b8; }
+  .box.todo b { color: #9b2335; }
+  .box.note { background: #f3ecec; color: #4a3a3a; }
+  .box.fail { background: #fef2f2; color: #7f1d1d; }
+  .box.fail::first-letter { text-transform: uppercase; }
+  .box form { display: inline; }
+  .linkbtn { font: inherit; color: #9b2335; background: none; border: none; padding: 0; cursor: pointer; text-decoration: underline; }
+  .tools { margin-top: 8px; font-size: .85rem; }
+  .tools summary { cursor: pointer; color: #9b2335; display: inline-block; }
+  .tools form { margin-top: 8px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .tools input[type=text] { flex: 1 1 260px; }
+  @media (max-width: 720px) { .cols { grid-template-columns: 1fr; gap: 12px; } }
+</style>
+</head>
+<body>
+{{template "loop-header" .Actor}}
+<main class="page">
+  <p class="crumb"><a href="/topics/{{.Page.Topic.Slug}}">← {{.Page.Topic.Name}}</a></p>
+  <div class="head">
+    <div>
+      <h1>{{.Page.Title}}</h1>
+      <p class="muted small" style="margin-top:4px">{{.Page.Jurisdiction.Name}} · <a href="/preview/{{.Page.ID}}" target="_blank" rel="noopener">Preview</a> · <a href="/edit/{{.Page.ID}}">Edit</a></p>
+    </div>
+    {{if eq .Row.State "ready"}}
+    <form method="post" action="/page/{{.Page.ID}}/publish" onsubmit="return confirm('{{if .Revision}}Publish this revision? It replaces the live page.{{else}}Publish this page?{{end}}')">
+      <button class="btn go">Publish</button>
+    </form>
+    {{end}}
+  </div>
+  {{if .Msg}}<p class="flash" role="status">{{.Msg}}</p>{{end}}
+
+  <section class="state">
+    {{if eq .Row.State "stuck"}}
+      <p><span class="pill bad">stuck</span>{{.Row.Why}}</p>
+    {{else if eq .Row.State "held"}}
+      <p><span class="pill plain">held</span>{{.Row.Why}}{{if .Row.LookAgain}} Until {{date .Row.LookAgain}}.{{end}}</p>
+    {{else if eq .Row.State "ready"}}
+      <p><span class="pill good">ready</span>{{if .Revision}}<b>{{.Row.ClaimsChanged}}</b> claim{{if ne .Row.ClaimsChanged 1}}s{{end}} changed{{else}}New page{{end}}</p>
+    {{else if eq .Row.State "done"}}
+      <p><span class="pill plain">done</span>Live</p>
+    {{else}}
+      <p><span class="pill plain">being fixed</span>{{.Row.Fails}} check{{if ne .Row.Fails 1}}s{{end}} fail{{if .Row.Unread}}, {{.Row.Unread}} unread{{end}}{{if .Row.ClaimedBy}} · in progress{{end}}</p>
+    {{end}}
+    {{range .Row.Findings}}{{if and (not .Key) (not .Hint)}}<p class="box fail">{{.Detail}}</p>{{end}}{{end}}
+
+    {{range .PageTodos}}
+    <p class="box todo"><b>To do</b> · {{.Note}} <span class="muted">· {{.FiledBy}}</span>
+      <form method="post" action="/page/{{$.Page.ID}}/flag/close"><input type="hidden" name="flag" value="{{.ID}}"><button class="linkbtn">Close</button></form></p>
+    {{end}}
+
+    {{if .Hold}}
+    <form class="acts" method="post" action="/page/{{.Page.ID}}/flag/close">
+      <input type="hidden" name="flag" value="{{.Hold.ID}}">
+      <button class="btn quiet">Lift the hold</button>
+    </form>
+    {{else if ne .Row.State "done"}}
+    <form class="acts" method="post" action="/page/{{.Page.ID}}/retry">
+      <div class="grow">
+        <label for="note">To do for the whole page</label>
+        <input id="note" type="text" name="note">
+      </div>
+      <button class="btn act" title="The agent picks this up on its next local run">Queue a retry</button>
+    </form>
+    <details class="tools">
+      <summary>Hold</summary>
+      <form method="post" action="/page/{{.Page.ID}}/hold">
+        <input type="text" name="reason" placeholder="Why" aria-label="Why the page is held" required>
+        <input type="date" name="until" aria-label="Look again on">
+        <button class="btn quiet small">Hold</button>
+      </form>
+    </details>
+    {{end}}
+    {{if .Row.WorkedAt}}<p class="muted small" style="margin-top:12px">Last worked {{datetime .Row.WorkedAt}} · {{.Row.Kept}} kept, {{.Row.Discarded}} discarded</p>{{end}}
+  </section>
+
+  {{range .TopNotes}}<p class="box warn" style="max-width:860px">{{if .Lead}}<b>{{.Lead}}</b> {{end}}{{.BodyMD}}</p>{{end}}
+
+  {{if .Revision}}
+  <div class="cols colhead"><p>Live now</p><p>After</p></div>
+  {{end}}
+
+  {{range .Rows}}
+  <div class="row{{if .Marked}} marked{{else if $.Revision}} quiet{{end}}">
+    {{if .Label}}<p class="rowlabel">{{.Label}}</p>{{end}}
+    {{if and $.Revision .Split}}
+    <div class="cols">
+      <div>{{if .Live}}{{template "loop-stmt" dict "S" .Live "Page" $.Page.ID "Tools" false}}{{else}}<p class="gone">Not on the live page.</p>{{end}}</div>
+      <div>{{if .Draft}}{{template "loop-stmt" dict "S" .Draft "Page" $.Page.ID "Tools" true}}{{else}}<p class="gone">Gone.</p>{{end}}</div>
+    </div>
+    {{else}}
+      {{template "loop-stmt" dict "S" .Draft "Page" $.Page.ID "Tools" true}}
+    {{end}}
+  </div>
+  {{end}}
+
+  {{if .Discarded}}
+  <details class="tools" style="margin-top:20px">
+    <summary>{{len .Discarded}} discarded</summary>
+    {{range .Discarded}}<p class="box note">{{.Kind}} for {{.Check}}: {{.Why}}</p>{{end}}
+  </details>
+  {{end}}
+</main>
+</body>
+</html>
+
+{{define "loop-stmt"}}
+{{with .S}}
+<p class="stmt">{{.Body}}</p>
+<p class="src">{{if .Question}}{{.Question}} · {{end}}{{range $i, $c := .Sources}}{{if $i}}; {{end}}{{if $c.URL}}<a href="{{$c.URL}}" target="_blank" rel="noopener">{{if $c.Publisher}}{{$c.Publisher}}{{else}}source{{end}}</a>{{else}}{{$c.Publisher}}{{end}}{{if $c.Locator}} {{$c.Locator}}{{end}}{{if $c.Quote}}: "{{$c.Quote}}"{{end}}{{end}}</p>
+{{range .Fails}}<p class="box fail">{{.}}</p>{{end}}
+{{range .Tips}}<p class="box {{if eq .Kind "tip"}}tip{{else}}warn{{end}}"><b>{{if eq .Kind "tip"}}Tip{{else}}Warning{{end}}</b> · {{if .Lead}}{{.Lead}} {{end}}{{.BodyMD}}</p>{{end}}
+{{range .Todos}}<p class="box todo"><b>To do</b> · {{.Note}} <span class="muted">· {{.By}}</span></p>{{end}}
+{{range .Notes}}<p class="box note"><b>Note</b> · {{.Body}} <span class="muted">· {{.By}}</span>
+  <form method="post" action="/page/{{$.Page}}/note/remove"><input type="hidden" name="note_id" value="{{.ID}}"><button class="linkbtn">Remove</button></form></p>{{end}}
+{{if $.Tools}}
+<details class="tools">
+  <summary>Note</summary>
+  <form method="post" action="/page/{{$.Page}}/todo">
+    <input type="hidden" name="key" value="{{.Key}}">
+    <input type="text" name="note" placeholder="To do: a change you want" aria-label="To do for this statement" required>
+    <button class="btn act small">File to-do</button>
+  </form>
+  <form method="post" action="/page/{{$.Page}}/note">
+    <input type="hidden" name="key" value="{{.Key}}">
+    <input type="text" name="note" placeholder="Note: for reference only" aria-label="Reference note for this statement" required>
+    <button class="btn quiet small">Save note</button>
+  </form>
+</details>
+{{end}}
+{{end}}
+{{end}}

@@ -20,7 +20,7 @@
 //	                             list draft-page flags; close those the reader answered with a verbatim passage
 //	triage decide edit [<decisions.json> [-apply]]
 //	                             list draft-page edits; apply those the reader accepted, every quote confirmed live
-//	triage decide pass [<decisions.json> [-apply]]
+//	triage decide pass [<decisions.json> [-token <token>] [-apply]]
 //	                             list unstamped draft statements; stamp those the reader passed with a passage (ADR-022)
 //	triage decide audit          what the review agent has decided
 //	triage reject <id>... -by <name> -note <why> [-apply]
@@ -38,6 +38,8 @@
 //	                             the four parts of a topic's shape, and which are not filled (ADR-036 D4)
 //	triage table <topic> [-gaps] [-json]
 //	                             the topic's must-answer questions across every place: stored numbers, and the holes
+//	triage loop <topic> | page | claim | change | stuck | release | hold
+//	                             the page loop: what fails, and one change at a time kept or discarded (ADR-037; see loop.go)
 //	triage retag <tags.json>     tag decisions [{key, concept, why}] as a propose file, tag change only (ADR-028 D9)
 //
 // stands, reject, decide and nolaw are the subcommands that write. stands and
@@ -153,6 +155,8 @@ func main() {
 		topicTable(ctx, pg, os.Args[2:])
 	case "values":
 		values(ctx, pg, os.Args[2:])
+	case "loop":
+		loop(ctx, pg, os.Args[2:])
 	default:
 		usage()
 	}
@@ -166,7 +170,7 @@ func arg(i int) string {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: triage pages | page <id> | narrow | widen <narrow.json> | recite <entries.json> | fetch <url> | find <jurisdiction-slug> | check <file.json> | stands <file.json> -by <name> [-apply] | reject <id>... -by <name> -note <why> [-apply] | withdraw <id>... -note <why> [-apply] | merge [-apply] | decide widen [-apply] [-limit n] | decide flag [<decisions.json> [-apply]] | decide edit [<decisions.json> [-apply]] | decide pass [<decisions.json> [-apply]] | decide work | decide page [<findings.json> [-apply]] | decide page flags | decide page close <closes.json> [-apply] | decide audit | gaps <place> [<rules-topic>] | nolaw <records.json> [-by <name>] [-remove] [-apply] | retag <tags.json> | advice [<refs.json> [-remove] [-apply]] | audit <topic> [-v] [-place <slug>] [-code <code>] [-drafts] [-json] | tag <tags.json> [-apply] | shape [<topic>] [-json] | table <topic> [-gaps] [-json] | values list [-place <slug>] [-concept <slug>] | values input <concept> | values <values.json> [-by <name>] [-remove] [-apply]")
+	fmt.Fprintln(os.Stderr, "usage: triage pages | page <id> | narrow | widen <narrow.json> | recite <entries.json> | fetch <url> | find <jurisdiction-slug> | check <file.json> | stands <file.json> -by <name> [-apply] | reject <id>... -by <name> -note <why> [-apply] | withdraw <id>... -note <why> [-apply] | merge [-apply] | decide widen [-apply] [-limit n] | decide flag [<decisions.json> [-apply]] | decide edit [<decisions.json> [-apply]] | decide pass [<decisions.json> [-token <token>] [-apply]] | decide work | decide page [<findings.json> [-apply]] | decide page flags | decide page close <closes.json> [-apply] | decide audit | gaps <place> [<rules-topic>] | nolaw <records.json> [-by <name>] [-remove] [-apply] | retag <tags.json> | advice [<refs.json> [-remove] [-apply]] | audit <topic> [-v] [-place <slug>] [-code <code>] [-drafts] [-json] | tag <tags.json> [-apply] | shape [<topic>] [-json] | table <topic> [-gaps] [-json] | values list [-place <slug>] [-concept <slug>] | values input <concept> | values <values.json> [-by <name>] [-remove] [-apply] | loop <topic> [-pilot] [-place <slug>,...] [-state <state>] [-json] | loop page <id> | loop claim <id> -session <name> | loop start <topic> -session <name> [-pilot] [-place <slug>,...] | loop change <changes.json> -token <token> [-apply] | loop stuck <id> -token <token> -reason <why> | loop release <id> -token <token> | loop hold <id> -reason <why> [-until YYYY-MM-DD] -by <name>")
 	os.Exit(2)
 }
 

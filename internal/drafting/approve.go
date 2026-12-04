@@ -65,40 +65,7 @@ func ApplyProposal(ctx context.Context, pg ApprovalStore, check QuoteCheck, p st
 		return err
 	}
 	resolve := func(ps store.ProposedStatement, body string) (store.IngestStatementParams, error) {
-		stmt := store.IngestStatementParams{BodyMD: body, ConceptSlug: ps.Concept, TopicRefSlug: ps.TopicRef, Stage: ps.Stage}
-		for i, c := range ps.Citations {
-			if c.Editorial || c.Kind == "editorial" || strings.TrimSpace(c.URL) == "/editorial" {
-				stmt.Sources = append(stmt.Sources, store.IngestCitationParams{SourceID: editorial.ID})
-				continue
-			}
-			u := strings.TrimSpace(c.URL)
-			if u == "" {
-				return stmt, fmt.Errorf("citation %d has no URL; sources are stored by URL", i+1)
-			}
-			if discover.ReferenceOnly(u) {
-				return stmt, fmt.Errorf("citation %d (%s) is reference-only and can never become a source; reject this proposal or edit the page by hand", i+1, u)
-			}
-			src, err := pg.UpsertSource(ctx, store.UpsertSourceParams{
-				URL: u, Publisher: strings.TrimSpace(c.Publisher), Kind: SourceKindOrDefault(c.Kind), JurisdictionID: &pw.JurisdictionID,
-			})
-			if err != nil {
-				return stmt, fmt.Errorf("citation %d: %w", i+1, err)
-			}
-			cite := store.IngestCitationParams{SourceID: src.ID, Locator: c.Locator, Quote: c.Quote}
-			if strings.TrimSpace(c.Quote) != "" {
-				v := check(ctx, p.Position, u, c.Quote)
-				switch {
-				case v.Verified:
-					cite.CheckedNow, cite.CheckedBy, cite.Checked = true, by, v.Receipt
-				case c.Checked && v.Overridable:
-					// This server could not read the page; the proposer did.
-					cite.CheckedNow, cite.CheckedBy = true, p.ProposedBy
-					cite.Checked = store.CheckReceipt{Via: c.CheckedVia}
-				}
-			}
-			stmt.Sources = append(stmt.Sources, cite)
-		}
-		return stmt, nil
+		return ResolveStatement(ctx, pg, check, ps, body, editorial.ID, &pw.JurisdictionID, p.Position, by, p.ProposedBy)
 	}
 	stmt, err := resolve(*p.Proposed, body)
 	if err != nil {
@@ -116,6 +83,54 @@ func ApplyProposal(ctx context.Context, pg ApprovalStore, check QuoteCheck, p st
 		ID: p.ID, By: by, Statement: stmt, Followers: followers, Note: note,
 		Action: p.Proposed.Action, MergeKey: p.Proposed.MergeKey, Order: p.Proposed.Order,
 	})
+}
+
+// SourceStore is the slice of the store that turns a cited URL into a
+// source row.
+type SourceStore interface {
+	UpsertSource(ctx context.Context, p store.UpsertSourceParams) (store.Source, error)
+}
+
+// ResolveStatement turns a statement written with source URLs into the
+// form a save takes: each source upserted, each quote fetched live and
+// checked. It is the one place a quote is confirmed for an approval or a
+// page loop change. by is who is saving; proposedBy is who read the page
+// when this machine cannot.
+func ResolveStatement(ctx context.Context, pg SourceStore, check QuoteCheck, ps store.ProposedStatement, body string, editorialID int64, jurisdictionID *int64, position int, by, proposedBy string) (store.IngestStatementParams, error) {
+	stmt := store.IngestStatementParams{BodyMD: body, ConceptSlug: ps.Concept, TopicRefSlug: ps.TopicRef, Stage: ps.Stage}
+	for i, c := range ps.Citations {
+		if c.Editorial || c.Kind == "editorial" || strings.TrimSpace(c.URL) == "/editorial" {
+			stmt.Sources = append(stmt.Sources, store.IngestCitationParams{SourceID: editorialID})
+			continue
+		}
+		u := strings.TrimSpace(c.URL)
+		if u == "" {
+			return stmt, fmt.Errorf("citation %d has no URL; sources are stored by URL", i+1)
+		}
+		if discover.ReferenceOnly(u) {
+			return stmt, fmt.Errorf("citation %d (%s) is reference-only and can never become a source; reject this proposal or edit the page by hand", i+1, u)
+		}
+		src, err := pg.UpsertSource(ctx, store.UpsertSourceParams{
+			URL: u, Publisher: strings.TrimSpace(c.Publisher), Kind: SourceKindOrDefault(c.Kind), JurisdictionID: jurisdictionID,
+		})
+		if err != nil {
+			return stmt, fmt.Errorf("citation %d: %w", i+1, err)
+		}
+		cite := store.IngestCitationParams{SourceID: src.ID, Locator: c.Locator, Quote: c.Quote}
+		if strings.TrimSpace(c.Quote) != "" {
+			v := check(ctx, position, u, c.Quote)
+			switch {
+			case v.Verified:
+				cite.CheckedNow, cite.CheckedBy, cite.Checked = true, by, v.Receipt
+			case c.Checked && v.Overridable:
+				// This machine could not read the page; the proposer did.
+				cite.CheckedNow, cite.CheckedBy = true, proposedBy
+				cite.Checked = store.CheckReceipt{Via: c.CheckedVia}
+			}
+		}
+		stmt.Sources = append(stmt.Sources, cite)
+	}
+	return stmt, nil
 }
 
 // SourceKindOrDefault maps a proposed citation's kind onto the source

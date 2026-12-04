@@ -166,6 +166,10 @@ const (
 	// name, and like the other non-human writers it never counts as review:
 	// a statement it changes stays unreviewed until a person reads it.
 	ActorReviewAgent = "review agent"
+	// ActorPageLoop marks changes the page loop makes to a draft (ADR-037):
+	// one failing statement at a time, each kept only if the checks say the
+	// page is no worse. Like the other agents it never counts as review.
+	ActorPageLoop = "page loop"
 )
 
 type AuthorUpdatePlaybookParams struct {

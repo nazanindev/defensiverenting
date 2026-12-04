@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Name}} · Authoring</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:wght@500;700&family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet" />
+{{template "loop-style"}}
+<style>
+  .shape { margin-top: 20px; padding: 16px 0; border-top: 1px solid #e8dede; border-bottom: 1px solid #e8dede; max-width: 820px; font-size: .9rem; line-height: 1.5; }
+  .shape h2 { font-size: 1rem; margin: 14px 0 4px; }
+  .shape h2:first-child { margin-top: 0; }
+  .shape ul { margin: 0; padding-left: 18px; }
+  .shape textarea { width: 100%; }
+  .shape form { margin-top: 14px; }
+  .pilot { margin-top: 8px; }
+  .linkbtn { font: inherit; font-size: .85rem; color: #9b2335; background: none; border: none; padding: 0; cursor: pointer; text-decoration: underline; }
+</style>
+</head>
+<body>
+{{template "loop-header" .Actor}}
+<main class="page">
+  <p class="crumb"><a href="/topics">← Topics</a></p>
+  <div class="head">
+    <div>
+      <h1>{{.Name}}</h1>
+      <p class="number"><b>{{.Count.Done}}</b> of {{.Count.Places}} done · <a href="/topics/{{.Slug}}?shape=1">Shape</a>{{if .Proposals}} · {{len .Proposals}} proposed{{end}}</p>
+      <form class="pilot" method="post" action="/topics/{{.Slug}}/pilot">
+        {{if .Pilot.At}}<span class="muted small">Pilot passed {{date .Pilot.At}} · </span><button class="linkbtn" name="undo" value="1">Undo</button>
+        {{else}}<button class="btn quiet small">Pass the pilot</button>{{end}}
+      </form>
+    </div>
+    {{if .Count.Ready}}
+    <form method="post" action="/topics/{{.Slug}}/publish" onsubmit="return confirm('Publish {{.Count.Ready}} ready page(s)? Each goes live under your name.')">
+      <button class="btn go">Publish {{.Count.Ready}} ready</button>
+    </form>
+    {{end}}
+  </div>
+  {{if .Msg}}<p class="flash" role="status">{{.Msg}}</p>{{end}}
+
+  {{if .ShowShape}}
+  <section class="shape">
+    <h2>Title</h2>
+    <p>{{.Shape.Scope.TitlePattern}}</p>
+    {{if .Shape.Scope.Covers}}<p class="muted">{{.Shape.Scope.Covers}}</p>{{end}}
+    <h2>Must answer</h2>
+    {{if .Shape.Questions}}<ul>{{range .Shape.Questions}}<li>{{.Question}}</li>{{end}}</ul>{{else}}<p class="muted">Not set.</p>{{end}}
+    <h2>Tips and notes</h2>
+    {{if .Shape.Advice}}<ul>{{range .Shape.Advice}}<li>{{.Slug}} <span class="muted">· {{.Use}}</span></li>{{end}}</ul>{{else}}<p class="muted">Not set.</p>{{end}}
+    <h2>Size</h2>
+    <p>{{if .Shape.Size.MaxStatements}}{{.Shape.Size.MaxStatements}} statements, {{.Shape.Size.MaxWords}} words{{else}}<span class="muted">Not set.</span>{{end}}</p>
+    {{if .Proposals}}
+    <h2>Proposed changes</h2>
+    <ul>{{range .Proposals}}<li>{{.Body}} <span class="muted">· {{.By}}, {{date .At}}</span></li>{{end}}</ul>
+    {{end}}
+    <form method="post" action="/topics/{{.Slug}}/propose">
+      <label for="body">Propose a shape change</label>
+      <textarea id="body" name="body" rows="2" required></textarea>
+      <p style="margin-top:8px"><button class="btn quiet small">Propose</button></p>
+    </form>
+  </section>
+  {{end}}
+
+  <div class="scroll">
+  <table style="min-width: 720px">
+    <thead>
+      <tr><th style="padding-left:0;width:190px">Place</th><th style="width:130px">Status</th><th>Why</th><th style="width:170px">Updated</th><th style="width:140px"></th></tr>
+    </thead>
+    <tbody>
+      {{range .Pages}}
+      <tr>
+        <td style="padding-left:0">{{.Place}}</td>
+        <td>
+          {{if eq .State "stuck"}}<span class="badge stuck">stuck</span>
+          {{else if eq .State "held"}}<span class="badge held">held</span>
+          {{else if eq .State "ready"}}<span class="badge ready">ready</span>
+          {{else if eq .State "fixing"}}<span class="badge fixing">being fixed</span>
+          {{else if eq .State "done"}}<span class="muted">done</span>
+          {{else}}<span class="muted">no page</span>{{end}}
+          {{if .LawChanged}}<span class="badge stuck">law changed</span>{{end}}
+        </td>
+        <td>
+          {{if .Why}}{{.Why}}{{if .LookAgain}} Until {{date .LookAgain}}.{{end}}
+          {{else if and (eq .State "ready") .ClaimsChanged}}<b style="color:#9b2335">{{.ClaimsChanged}} claim{{if ne .ClaimsChanged 1}}s{{end}} changed</b>
+          {{else if and (eq .State "ready") (not .LiveID)}}New page
+          {{else if .ClaimedBy}}<span class="muted">in progress</span>{{end}}
+        </td>
+        <td class="muted small">{{if .WorkedAt}}{{datetime .WorkedAt}}{{else if .UpdatedAt}}{{datetime .UpdatedAt}}{{end}}</td>
+        <td>{{if .PageID}}<a href="/page/{{.PageID}}">{{if and .LiveID (eq .Status "draft")}}Before and after{{else}}Open{{end}}</a>{{end}}</td>
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+  </div>
+</main>
+</body>
+</html>

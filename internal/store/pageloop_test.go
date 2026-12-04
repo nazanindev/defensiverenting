@@ -1,0 +1,601 @@
+package store_test
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/nazanindev/defensiverenting/internal/store"
+)
+
+// The page loop (ADR-037): an agent hands in one change aimed at one failing
+// check, and the checks decide whether it is kept. These tests pin down the
+// lock, the limits of each kind of move, the keep-or-discard rule, the
+// two-tries stop, the claim, and the page states.
+
+const (
+	loopLocked = "Give the landlord your new address in writing."
+	loopHard   = "The landlord shall remit the security deposit to the tenant within thirty days notwithstanding any provision herein to the contrary."
+	loopNoFrom = "The landlord has 30 days to return your deposit."
+)
+
+// loopPage seeds a draft with three statements: one that passes every
+// check, one that fails the voice checks, and one that fails deadline-shape.
+func loopPage(t *testing.T) (*store.PG, int64, []string, store.IngestCitationParams) {
+	t.Helper()
+	pg, id, keys, cite := loopDraft(t)
+	passPilot(t, pg, id)
+	if err := pg.ClaimPage(context.Background(), id, "test-run"); err != nil {
+		t.Fatal(err)
+	}
+	return pg, id, keys, cite
+}
+
+// passPilot marks the pilot of a page's topic as passed, as a person does
+// in the authoring app.
+func passPilot(t *testing.T, pg *store.PG, page int64) {
+	t.Helper()
+	if _, err := pg.Pool().Exec(context.Background(), `
+		INSERT INTO topic_pilots (topic_id, passed_by) SELECT topic_id, 'Tester' FROM playbooks WHERE id = $1
+		ON CONFLICT DO NOTHING`, page); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// loopDraft is loopPage before any run has claimed it, on a topic whose
+// pilot is not passed.
+func loopDraft(t *testing.T) (*store.PG, int64, []string, store.IngestCitationParams) {
+	t.Helper()
+	pg, jID, tID := revisionFixture(t)
+	ctx := context.Background()
+	src, err := pg.UpsertSource(ctx, store.UpsertSourceParams{URL: "https://example.gov/law-" + t.Name(), Publisher: "Example", Kind: "statute"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cite := store.IngestCitationParams{SourceID: src.ID, Locator: "§ 1", Quote: "verbatim", CheckedNow: true, CheckedBy: "test"}
+	stmt := func(body string) store.IngestStatementParams {
+		return store.IngestStatementParams{BodyMD: body, Language: "en", Sources: []store.IngestCitationParams{cite}}
+	}
+	if err := pg.IngestPlaybook(ctx, store.IngestPlaybookParams{
+		JurisdictionID: jID, TopicID: tID, Language: "en", Slug: "slug-" + t.Name(),
+		Title: "How do I get my deposit back?", IntroMD: "intro", Status: "draft", UpdatedBy: store.ActorDraftingAgent,
+		Statements: []store.IngestStatementParams{stmt(loopLocked), stmt(loopHard), stmt(loopNoFrom)},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var id int64
+	if err := pg.Pool().QueryRow(ctx, `SELECT id FROM playbooks WHERE jurisdiction_id=$1 AND topic_id=$2 AND status='draft'`, jID, tID).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return pg, id, statementKeys(t, pg, id), cite
+}
+
+func words(page int64, check, key, body string) store.Change {
+	return store.Change{PlaybookID: page, Check: check, CheckKey: key, By: store.ActorPageLoop, Session: "test-run", Role: store.RoleResearch,
+		Moves: []store.Move{{Kind: store.MoveWords, Key: key, Statement: store.IngestStatementParams{BodyMD: body}}}}
+}
+
+func TestPageLoop_passingStatementIsLocked(t *testing.T) {
+	pg, page, keys, _ := loopPage(t)
+	ctx := context.Background()
+	a, err := pg.AuditPage(ctx, page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Unlocked[keys[0]] || !a.Unlocked[keys[1]] || !a.Unlocked[keys[2]] {
+		t.Fatalf("unlocked = %v; want only the two failing statements", a.Unlocked)
+	}
+	c := words(page, "voice", keys[1], "Send the landlord your new address.")
+	c.Moves[0].Key = keys[0]
+	res, err := pg.ApplyChange(ctx, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Kept || !strings.Contains(res.Why, "locked") {
+		t.Fatalf("kept=%v why=%q; a change to a passing statement is discarded as locked", res.Kept, res.Why)
+	}
+	if got := bodies(t, pg, page); got[0] != loopLocked {
+		t.Errorf("locked statement changed to %q", got[0])
+	}
+	steps, err := pg.PageSteps(ctx, page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(steps) != 1 || steps[0].Kept || steps[0].Check != "voice" {
+		t.Errorf("steps = %+v; want one discarded attempt on record", steps)
+	}
+}
+
+func TestPageLoop_wordingFixIsKeptWhenTheCheckPasses(t *testing.T) {
+	pg, page, keys, _ := loopPage(t)
+	ctx := context.Background()
+	plain := "The landlord must send your deposit back within 30 days after you move out."
+	res, err := pg.ApplyChange(ctx, words(page, "voice", keys[1], plain))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Kept {
+		t.Fatalf("discarded: %s", res.Why)
+	}
+	if res.FailsAfter >= res.FailsBefore {
+		t.Errorf("fails %d -> %d; a kept change lowers the count", res.FailsBefore, res.FailsAfter)
+	}
+	if got := bodies(t, pg, page); got[1] != plain {
+		t.Errorf("statement 2 = %q", got[1])
+	}
+	// The statement keeps its key and its citation.
+	if got := statementKeys(t, pg, page); got[1] != keys[1] {
+		t.Errorf("key changed: %s -> %s", keys[1], got[1])
+	}
+	a, err := pg.AuditPage(ctx, page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Unlocked[keys[1]] {
+		t.Errorf("the fixed statement is still unlocked: %+v", a.Findings)
+	}
+}
+
+func TestPageLoop_changeThatAddsAFailureIsDiscarded(t *testing.T) {
+	pg, page, keys, _ := loopPage(t)
+	ctx := context.Background()
+	// Fixes deadline-shape on statement 3 and brings in a banned word.
+	res, err := pg.ApplyChange(ctx, words(page, "deadline-shape", keys[2], "The landlord shall return your deposit within 30 days after you move out."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Kept || !strings.Contains(res.Why, "would add") {
+		t.Fatalf("kept=%v why=%q; a change that adds a failing check is discarded", res.Kept, res.Why)
+	}
+	if got := bodies(t, pg, page); got[2] != loopNoFrom {
+		t.Errorf("a discarded change wrote %q", got[2])
+	}
+}
+
+func TestPageLoop_changeMustNameACheckThatFails(t *testing.T) {
+	pg, page, keys, _ := loopPage(t)
+	res, err := pg.ApplyChange(context.Background(), words(page, "over-statements", "", "Anything."))
+	_ = keys
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Kept || !strings.Contains(res.Why, "does not fail") {
+		t.Fatalf("kept=%v why=%q", res.Kept, res.Why)
+	}
+}
+
+func TestPageLoop_quoteFixCannotBringANewSource(t *testing.T) {
+	pg, page, keys, cite := loopPage(t)
+	ctx := context.Background()
+	other, err := pg.UpsertSource(ctx, store.UpsertSourceParams{URL: "https://example.org/other-" + t.Name(), Publisher: "Other", Kind: "nonprofit"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	swap := cite
+	swap.SourceID = other.ID
+	res, err := pg.ApplyChange(ctx, store.Change{PlaybookID: page, Check: "voice", CheckKey: keys[1], By: store.ActorPageLoop, Session: "test-run", Role: store.RoleResearch,
+		Moves: []store.Move{{Kind: store.MoveQuote, Key: keys[1], Statement: store.IngestStatementParams{Sources: []store.IngestCitationParams{swap}}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Kept || !strings.Contains(res.Why, "same sources") {
+		t.Fatalf("kept=%v why=%q", res.Kept, res.Why)
+	}
+}
+
+func TestPageLoop_removeIsAPageMoveAndTwoTriesStop(t *testing.T) {
+	pg, page, keys, _ := loopPage(t)
+	ctx := context.Background()
+	bad := store.Change{PlaybookID: page, Check: "voice", CheckKey: keys[1], By: store.ActorPageLoop, Session: "test-run", Role: store.RoleResearch,
+		Moves: []store.Move{{Kind: store.MoveOrder, Order: []string{keys[0]}}}}
+	for i := 0; i < 2; i++ {
+		res, err := pg.ApplyChange(ctx, bad)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Kept || res.Stop {
+			t.Fatalf("try %d: kept=%v stop=%v", i+1, res.Kept, res.Stop)
+		}
+	}
+	remove := store.Change{PlaybookID: page, Check: "voice", CheckKey: keys[1], By: store.ActorPageLoop, Session: "test-run", Role: store.RoleResearch,
+		Moves: []store.Move{{Kind: store.MoveRemove, Key: keys[1]}}}
+	res, err := pg.ApplyChange(ctx, remove)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Kept || !res.Stop {
+		t.Fatalf("third page move: kept=%v stop=%v why=%q; two discarded tries stop the agent", res.Kept, res.Stop, res.Why)
+	}
+	// A person asks for another try: the count starts again.
+	if err := pg.RequestRetry(ctx, page, "Remove the hard statement.", "Tester"); err != nil {
+		t.Fatal(err)
+	}
+	res, err = pg.ApplyChange(ctx, remove)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Kept {
+		t.Fatalf("remove after a retry was discarded: %s", res.Why)
+	}
+	if got := bodies(t, pg, page); len(got) != 2 || got[0] != loopLocked || got[1] != loopNoFrom {
+		t.Errorf("page after remove = %q", got)
+	}
+}
+
+func TestPageLoop_toDoUnlocksAndClosesWithTheChange(t *testing.T) {
+	pg, page, keys, _ := loopPage(t)
+	ctx := context.Background()
+	if _, err := pg.FileReviewerNote(ctx, page, keys[0], "Say this in fewer words.", "Tester"); err != nil {
+		t.Fatal(err)
+	}
+	var todo int64
+	if err := pg.Pool().QueryRow(ctx, `SELECT id FROM statement_proposals WHERE statement_key = $1::uuid AND status = 'pending'`, keys[0]).Scan(&todo); err != nil {
+		t.Fatal(err)
+	}
+	a, err := pg.AuditPage(ctx, page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !a.Unlocked[keys[0]] {
+		t.Fatal("a to-do did not unlock its statement")
+	}
+	c := words(page, store.CheckTodo, "", "Send the landlord your new address in writing.")
+	c.Moves[0].Key = keys[0]
+	c.Resolves = []int64{todo}
+	res, err := pg.ApplyChange(ctx, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Kept {
+		t.Fatalf("discarded: %s", res.Why)
+	}
+	var status string
+	if err := pg.Pool().QueryRow(ctx, `SELECT status FROM statement_proposals WHERE id = $1`, todo).Scan(&status); err != nil {
+		t.Fatal(err)
+	}
+	if status == "pending" {
+		t.Error("the to-do is still open after the change that did it")
+	}
+}
+
+func TestPageLoop_claimKeepsASecondRunOut(t *testing.T) {
+	pg, page, keys, _ := loopDraft(t)
+	passPilot(t, pg, page)
+	ctx := context.Background()
+	if err := pg.ClaimPage(ctx, page, "run-a"); err != nil {
+		t.Fatal(err)
+	}
+	if err := pg.ClaimPage(ctx, page, "run-a"); err != nil {
+		t.Fatalf("renewing a claim: %v", err)
+	}
+	if err := pg.ClaimPage(ctx, page, "run-b"); !errors.Is(err, store.ErrPageClaimed) {
+		t.Fatalf("second claim: %v; want ErrPageClaimed", err)
+	}
+	c := words(page, "voice", keys[1], "The landlord must send your deposit back within 30 days after you move out.")
+	c.Session = "run-b"
+	if _, err := pg.ApplyChange(ctx, c); !errors.Is(err, store.ErrPageClaimed) {
+		t.Fatalf("change by the other run: %v; want ErrPageClaimed", err)
+	}
+	// A page with work left is not released; the run fixes it or says why
+	// it stopped.
+	if err := pg.ReleasePage(ctx, page, "run-a"); err == nil {
+		t.Fatal("a page with failing checks was released")
+	}
+	if err := pg.MarkPageStuck(ctx, page, "run-b", store.RoleResearch, "Not mine."); err == nil {
+		t.Fatal("a run that does not hold the page recorded it as stuck")
+	}
+	if err := pg.MarkPageStuck(ctx, page, "run-a", store.RoleResearch, "No readable source."); err != nil {
+		t.Fatal(err)
+	}
+	if err := pg.ClaimPage(ctx, page, "run-b"); err != nil {
+		t.Fatalf("claim after the first run stopped: %v", err)
+	}
+}
+
+func TestPageLoop_changeNeedsAClaim(t *testing.T) {
+	pg, page, keys, _ := loopDraft(t)
+	passPilot(t, pg, page)
+	_, err := pg.ApplyChange(context.Background(), words(page, "voice", keys[1], "The landlord must send your deposit back within 30 days after you move out."))
+	if err == nil || !strings.Contains(err.Error(), "claim it first") {
+		t.Fatalf("err = %v; a change comes only from the run that holds the page", err)
+	}
+}
+
+func TestPageLoop_onlyPilotStatesBeforeThePilotIsPassed(t *testing.T) {
+	pg, page, _, _ := loopDraft(t)
+	ctx := context.Background()
+	if err := pg.ClaimPage(ctx, page, "run-a"); !errors.Is(err, store.ErrPilotNotPassed) {
+		t.Fatalf("claim outside the pilot: %v; want ErrPilotNotPassed", err)
+	}
+	topic := "rev-topic-" + t.Name()
+	if err := pg.PassPilot(ctx, topic, store.ActorPageLoop); err == nil {
+		t.Fatal("the loop passed its own pilot")
+	}
+	if err := pg.PassPilot(ctx, topic, "Tester"); err == nil {
+		t.Fatal("a pilot with no pilot page worked was passed")
+	}
+	// The page's place becomes a pilot state: it can be claimed, and the
+	// pilot cannot be passed while it is being fixed.
+	var old string
+	if err := pg.Pool().QueryRow(ctx, `
+		SELECT j.slug FROM jurisdictions j JOIN playbooks pb ON pb.jurisdiction_id = j.id WHERE pb.id = $1`, page).Scan(&old); err != nil {
+		t.Fatal(err)
+	}
+	store.PilotPlaces = append(store.PilotPlaces, old)
+	t.Cleanup(func() { store.PilotPlaces = store.PilotPlaces[:len(store.PilotPlaces)-1] })
+	if err := pg.ClaimPage(ctx, page, "run-a"); err != nil {
+		t.Fatalf("claim of a pilot state: %v", err)
+	}
+	if err := pg.PassPilot(ctx, topic, "Tester"); err == nil || !strings.Contains(err.Error(), "still being fixed") {
+		t.Fatalf("err = %v; a pilot page being fixed holds the pilot", err)
+	}
+	if err := pg.MarkPageStuck(ctx, page, "run-a", store.RoleResearch, "No readable source."); err != nil {
+		t.Fatal(err)
+	}
+	if err := pg.PassPilot(ctx, topic, "Tester"); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := pg.PilotOf(ctx, topic); err != nil || p.By != "Tester" || p.At == nil {
+		t.Fatalf("pilot = %+v, %v", p, err)
+	}
+	if err := pg.WithdrawPilot(ctx, topic); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := pg.PilotOf(ctx, topic); p.At != nil {
+		t.Fatal("the pilot was not taken back")
+	}
+}
+
+func TestPageLoop_livePageIsRefused(t *testing.T) {
+	pg, jID, tID := revisionFixture(t)
+	live := seedPlaybook(t, pg, jID, tID, "published", "Live")
+	_, err := pg.ApplyChange(context.Background(), words(live, "voice", firstKey(t, pg, live), "New words."))
+	if err == nil || !strings.Contains(err.Error(), "drafts only") {
+		t.Fatalf("err = %v; the loop never changes a live page", err)
+	}
+}
+
+func rowFor(t *testing.T, pg *store.PG, topic string, page int64) store.TopicPage {
+	t.Helper()
+	pages, err := pg.TopicPages(context.Background(), topic)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range pages {
+		if p.PageID == page {
+			return p
+		}
+	}
+	t.Fatalf("page %d is not on topic %s", page, topic)
+	return store.TopicPage{}
+}
+
+func TestPageLoop_states(t *testing.T) {
+	pg, page, keys, _ := loopPage(t)
+	ctx := context.Background()
+	topic := "rev-topic-" + t.Name()
+
+	if p := rowFor(t, pg, topic, page); p.State != store.PageFixing || p.Fails == 0 || p.Unread != 3 {
+		t.Fatalf("state=%s fails=%d unread=%d; a draft with failing checks is being fixed", p.State, p.Fails, p.Unread)
+	}
+	if err := pg.MarkPageStuck(ctx, page, "test-run", store.RoleResearch, "No readable source."); err != nil {
+		t.Fatal(err)
+	}
+	if p := rowFor(t, pg, topic, page); p.State != store.PageStuck || p.Why != "No readable source." {
+		t.Fatalf("state=%s why=%q", p.State, p.Why)
+	}
+	if err := pg.RequestRetry(ctx, page, "", "Tester"); err != nil {
+		t.Fatal(err)
+	}
+	if p := rowFor(t, pg, topic, page); p.State != store.PageFixing {
+		t.Fatalf("state=%s; a retry clears stuck", p.State)
+	}
+	if err := pg.ClaimPage(ctx, page, "test-run"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pg.ApplyChange(ctx, words(page, "voice", keys[1], "The landlord must send your deposit back within 30 days after you move out.")); err != nil {
+		t.Fatal(err)
+	}
+	if p := rowFor(t, pg, topic, page); p.Kept != 1 || p.WorkedAt == nil || p.ClaimedBy != "test-run" {
+		t.Fatalf("kept=%d worked=%v claimed=%q", p.Kept, p.WorkedAt, p.ClaimedBy)
+	}
+	if err := pg.HoldPage(ctx, page, "Lawyer question.", nil, "Tester"); err != nil {
+		t.Fatal(err)
+	}
+	p := rowFor(t, pg, topic, page)
+	if p.State != store.PageHeld || p.Why != "Lawyer question." {
+		t.Fatalf("state=%s why=%q", p.State, p.Why)
+	}
+	pages, err := pg.TopicPages(ctx, topic)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := store.CountTopic(topic, "Rev Topic", pages)
+	if c.Held != 1 || c.Places != len(pages) || c.Done+c.Ready+c.Fixing+c.Stuck+c.Held != c.Places {
+		t.Errorf("counts = %+v", c)
+	}
+}
+
+func TestPageLoop_beforeAndAfter(t *testing.T) {
+	cs := func(key, body string, src int64, quote string) store.CitedStatement {
+		return store.CitedStatement{Key: key, BodyMD: body, Citations: []store.CitationWithSource{{SourceID: src, Quote: quote}}}
+	}
+	live := []store.CitedStatement{
+		cs("a", "Same.", 1, "q"),
+		cs("b", "Old words.", 1, "q"),
+		cs("c", "A duplicate.", 1, "q"),
+		cs("d", "Better source.", 1, "q"),
+		cs("e", "Wider quote.", 1, "q"),
+	}
+	draft := []store.CitedStatement{
+		cs("a", "Same.", 1, "q"),
+		cs("b", "New words.", 1, "q"),
+		cs("d", "Better source.", 2, "q"),
+		cs("e", "Wider quote.", 1, "a wider q"),
+		cs("f", "A new claim.", 2, "q"),
+	}
+	rows, changed := store.DiffRows(draft, live)
+	var kinds []string
+	for _, r := range rows {
+		kinds = append(kinds, r.Kind)
+	}
+	want := []string{store.DiffSame, store.DiffWords, store.DiffRemoved, store.DiffSource, store.DiffQuote, store.DiffNew}
+	if strings.Join(kinds, ",") != strings.Join(want, ",") {
+		t.Errorf("kinds = %q, want %q", kinds, want)
+	}
+	if changed != 3 {
+		t.Errorf("claims changed = %d, want 3: removed, source, new", changed)
+	}
+}
+
+func TestPageLoop_referenceNotesAndShapeProposals(t *testing.T) {
+	pg, page, keys, _ := loopPage(t)
+	ctx := context.Background()
+	id, err := pg.FileReferenceNote(ctx, keys[0], "Checked with legal aid.", "Tester")
+	if err != nil {
+		t.Fatal(err)
+	}
+	notes, err := pg.ReferenceNotes(ctx, keys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(notes[keys[0]]) != 1 {
+		t.Fatalf("notes = %+v", notes)
+	}
+	// A reference note never blocks: it adds no page issue.
+	for _, code := range pageIssueCodes(t, pg, page) {
+		if code == "undecided-item" || code == "page-flag" {
+			t.Errorf("a reference note raised %s", code)
+		}
+	}
+	if err := pg.RemoveReferenceNote(ctx, id, "Tester"); err != nil {
+		t.Fatal(err)
+	}
+	if notes, _ := pg.ReferenceNotes(ctx, keys); len(notes[keys[0]]) != 0 {
+		t.Errorf("removed note still listed")
+	}
+
+	topic := "rev-topic-" + t.Name()
+	sp, err := pg.FileShapeProposal(ctx, topic, "Add a question on interest.", "Tester")
+	if err != nil {
+		t.Fatal(err)
+	}
+	open, err := pg.OpenShapeProposals(ctx, topic)
+	if err != nil || len(open) != 1 || open[0].ID != sp {
+		t.Fatalf("open = %+v, err %v", open, err)
+	}
+	if err := pg.CloseShapeProposal(ctx, sp, "Tester", "Added in a session."); err != nil {
+		t.Fatal(err)
+	}
+	if open, _ := pg.OpenShapeProposals(ctx, topic); len(open) != 0 {
+		t.Errorf("closed proposal still open")
+	}
+}
+
+func TestPageLoop_cutsComeBeforeStatementFixes(t *testing.T) {
+	pg, page, keys, _ := loopPage(t)
+	ctx := context.Background()
+	if _, err := pg.Pool().Exec(ctx, `
+		UPDATE topics SET max_statements = 2, max_words = 600 WHERE id = (SELECT topic_id FROM playbooks WHERE id = $1)`, page); err != nil {
+		t.Fatal(err)
+	}
+	res, err := pg.ApplyChange(ctx, words(page, "voice", keys[1], "The landlord must send your deposit back within 30 days after you move out."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Kept || !strings.Contains(res.Why, "cut or merge to size") {
+		t.Fatalf("kept=%v why=%q; a page over its size is cut before a statement is fixed", res.Kept, res.Why)
+	}
+	cut := store.Change{PlaybookID: page, Check: "over-statements", By: store.ActorPageLoop, Session: "test-run", Role: store.RoleResearch,
+		Moves: []store.Move{{Kind: store.MoveRemove, Key: keys[1]}}}
+	if res, err = pg.ApplyChange(ctx, cut); err != nil || !res.Kept {
+		t.Fatalf("the cut: kept=%v why=%q err=%v", res.Kept, res.Why, err)
+	}
+}
+
+func TestPageLoop_oneRunInAStateAndFivePagesARun(t *testing.T) {
+	pg, jID, tID := revisionFixture(t)
+	ctx := context.Background()
+	other, err := pg.UpsertTopic(ctx, store.UpsertTopicParams{Slug: "rev-topic-" + t.Name() + "-b", Name: "Rev Topic B"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := seedPlaybook(t, pg, jID, tID, "draft", "A")
+	b := seedPlaybook(t, pg, jID, other.ID, "draft", "B")
+	passPilot(t, pg, a)
+	passPilot(t, pg, b)
+	if err := pg.ClaimPage(ctx, a, "run-a"); err != nil {
+		t.Fatal(err)
+	}
+	if err := pg.ClaimPage(ctx, b, "run-b"); !errors.Is(err, store.ErrPageClaimed) {
+		t.Fatalf("second page in the state: %v; want ErrPageClaimed", err)
+	}
+	// The run holds one page; four more are its limit.
+	var last error
+	for i := 0; i < 5; i++ {
+		j, err := pg.UpsertJurisdiction(ctx, store.UpsertJurisdictionParams{
+			Kind: "city", Name: "Rev City", Slug: "rev-city-" + t.Name() + "-" + string(rune('a'+i))})
+		if err != nil {
+			t.Fatal(err)
+		}
+		last = pg.ClaimPage(ctx, seedPlaybook(t, pg, j.ID, tID, "draft", "More"), "run-a")
+		if i < 4 && last != nil {
+			t.Fatalf("claim %d: %v", i+2, last)
+		}
+	}
+	if last == nil || !strings.Contains(last.Error(), "already holds") {
+		t.Fatalf("sixth claim: %v; a run holds five pages at most", last)
+	}
+}
+
+func TestPageLoop_eachAgentHasOneJob(t *testing.T) {
+	pg, page, keys, cite := loopPage(t)
+	ctx := context.Background()
+
+	// The fixer brings no new source and does not send a page to a person.
+	add := store.Change{PlaybookID: page, Check: "voice", CheckKey: keys[1], By: store.ActorPageLoop, Session: "test-run", Role: store.RoleFixer,
+		Moves: []store.Move{{Kind: store.MoveClaim, Key: keys[1], Statement: store.IngestStatementParams{BodyMD: "New claim.", Sources: []store.IngestCitationParams{cite}}}}}
+	if _, err := pg.ApplyChange(ctx, add); err == nil || !strings.Contains(err.Error(), "research agent") {
+		t.Fatalf("err = %v; a claim move is research", err)
+	}
+	if err := pg.MarkPageStuck(ctx, page, "test-run", store.RoleFixer, "Gave up."); err == nil {
+		t.Fatal("the fixer recorded a page as stuck")
+	}
+	noRole := words(page, "voice", keys[1], "The landlord must send your deposit back within 30 days after you move out.")
+	noRole.Role = ""
+	if _, err := pg.ApplyChange(ctx, noRole); err == nil {
+		t.Fatal("a change with no job was taken")
+	}
+
+	// A token carries the job and the page.
+	if _, err := pg.MintAgent(ctx, "other-run", store.RoleFixer, page); err == nil {
+		t.Fatal("a run that does not hold the page got a token")
+	}
+	fixer, err := pg.MintAgent(ctx, "test-run", store.RoleFixer, page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader, err := pg.MintAgent(ctx, "test-run", store.RoleReader, page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a, err := pg.AgentOf(ctx, fixer); err != nil || a.Role != store.RoleFixer || a.Page != page || a.Session != "test-run" {
+		t.Fatalf("agent = %+v, %v", a, err)
+	}
+	if _, err := pg.AgentOf(ctx, "fixer-made-up"); err == nil {
+		t.Fatal("a made-up token was read")
+	}
+
+	// The reader is not the writer, and reads only a page with nothing left
+	// to fix.
+	if err := pg.ReaderMayStamp(ctx, page, ""); err == nil {
+		t.Fatal("a loop page was stamped without a token")
+	}
+	if err := pg.ReaderMayStamp(ctx, page, fixer); err == nil {
+		t.Fatal("the fixer stamped its own page")
+	}
+	if err := pg.ReaderMayStamp(ctx, page, reader); err == nil || !strings.Contains(err.Error(), "to fix") {
+		t.Fatalf("err = %v; a failing page is not read yet", err)
+	}
+}
