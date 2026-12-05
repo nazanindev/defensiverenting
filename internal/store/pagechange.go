@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -291,6 +292,7 @@ func (pg *PG) ApplyChange(ctx context.Context, c Change) (ChangeResult, error) {
 		unlocked := unlockedKeys(before, todos)
 		var tips, untips []AdviceRef
 		var gone []string
+		var rewrites []rewrite
 		for n, m := range c.Moves {
 			m.Key, m.MergeKey, m.After = normKey(m.Key), normKey(m.MergeKey), normKey(m.After)
 			at := func(k string) int {
@@ -304,6 +306,16 @@ func (pg *PG) ApplyChange(ctx context.Context, c Change) (ChangeResult, error) {
 				}
 				if !unlocked[m.Key] {
 					return discardf("move %d: statement %s passes every check and has no to-do, so it is locked", n+1, m.Key)
+				}
+				if m.Kind == MoveClaim && collapseWS(m.Statement.BodyMD) != collapseWS(current[i].BodyMD) {
+					why, err := rewriteRefused(ctx, tx, c, m, current[i])
+					if err != nil {
+						return err
+					}
+					if why != "" {
+						return discardf("move %d: %s", n+1, why)
+					}
+					rewrites = append(rewrites, rewrite{key: m.Key, before: current[i].BodyMD})
 				}
 				next, err := statementMove(m, current[i])
 				if err != nil {
@@ -457,6 +469,16 @@ func (pg *PG) ApplyChange(ctx context.Context, c Change) (ChangeResult, error) {
 			}
 		}
 
+		// A rewrite leaves a note on its statement: what it said before and
+		// why it changed. The page screen shows it under the statement.
+		for _, rw := range rewrites {
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO statement_notes (statement_key, body, filed_by) VALUES ($1::uuid, $2, $3)`,
+				rw.key, fmt.Sprintf("Rewritten to the law's words. Before: \"%s\" Why: %s", collapseWS(rw.before), strings.TrimSpace(c.Why)), c.By); err != nil {
+				return fmt.Errorf("note the rewrite: %w", err)
+			}
+		}
+
 		after, err := pg.auditPage(ctx, tx, c.PlaybookID)
 		if err != nil {
 			return err
@@ -584,15 +606,94 @@ func statementMove(m Move, cur IngestStatementParams) (IngestStatementParams, er
 		if strings.TrimSpace(m.Statement.BodyMD) == "" || len(m.Statement.Sources) == 0 {
 			return next, errors.New("a claim move carries a body and a citation")
 		}
-		// A new source backs the statement as it is written. Words changed
-		// to fit what a source says are a new claim, and that is a
-		// person's call (D12).
-		if len(m.Followers) == 0 && collapseWS(m.Statement.BodyMD) != collapseWS(cur.BodyMD) {
-			return next, errors.New("a claim move keeps the statement's words and brings the source that backs them; if no source backs the words as written, leave the statement and say so when the page is recorded as stuck")
-		}
+		// New words in a claim move are a rewrite. ApplyChange holds a
+		// rewrite to its guardrails before this runs (rewriteRefused).
 		next = m.Statement
 	}
 	return next, nil
+}
+
+// rewrite is a statement whose words a claim move changed.
+type rewrite struct{ key, before string }
+
+var (
+	bodyNumber  = regexp.MustCompile(`\d[\d,]*(?:\.\d+)?`)
+	numberWords = map[string]string{
+		"1": "one", "2": "two", "3": "three", "4": "four", "5": "five", "6": "six", "7": "seven", "8": "eight", "9": "nine",
+		"10": "ten", "11": "eleven", "12": "twelve", "13": "thirteen", "14": "fourteen", "15": "fifteen", "16": "sixteen",
+		"17": "seventeen", "18": "eighteen", "19": "nineteen", "20": "twenty", "21": "twenty-one", "24": "twenty-four",
+		"30": "thirty", "45": "forty-five", "48": "forty-eight", "60": "sixty", "72": "seventy-two", "90": "ninety",
+		"100": "one hundred", "120": "one hundred twenty", "180": "one hundred eighty",
+	}
+)
+
+// rewriteRefused holds a claim move that changes a statement's words to its
+// guardrails (D12). The first pilot showed an agent bending a claim to fit
+// a weak source, so a rewrite is allowed only toward the law itself: the
+// new source is a statute or a regulation, the statement answers the same
+// question, it is the only move of the change, every number in the new
+// words is in a stored quote, and the agent says why. It returns why the
+// rewrite is refused, or "".
+func rewriteRefused(ctx context.Context, tx pgx.Tx, c Change, m Move, cur IngestStatementParams) (string, error) {
+	const lead = "a claim move that changes the words is a rewrite, and "
+	if len(c.Moves) != 1 {
+		return lead + "a rewrite is the only move of its change", nil
+	}
+	if strings.TrimSpace(c.Why) == "" {
+		return lead + "a rewrite says in \"why\" what the statement said and what the law says", nil
+	}
+	if len(m.Followers) > 0 {
+		return lead + "a rewrite does not split the statement", nil
+	}
+	if m.Statement.ConceptSlug != cur.ConceptSlug || m.Statement.TopicRefSlug != cur.TopicRefSlug ||
+		(m.Statement.Stage != "" && cur.Stage != "" && m.Statement.Stage != cur.Stage) {
+		return lead + "a rewrite keeps the statement's question and section", nil
+	}
+	var ids []int64
+	for _, src := range m.Statement.Sources {
+		ids = append(ids, src.SourceID)
+	}
+	law := map[int64]bool{}
+	rows, err := tx.Query(ctx, `SELECT id FROM sources WHERE id = ANY($1) AND kind IN ('statute', 'regulation')`, ids)
+	if err != nil {
+		return "", err
+	}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return "", err
+		}
+		law[id] = true
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return "", err
+	}
+	var quotes strings.Builder
+	hasLaw := false
+	for _, src := range m.Statement.Sources {
+		if law[src.SourceID] && strings.TrimSpace(src.Quote) != "" {
+			hasLaw = true
+		}
+		quotes.WriteString(strings.ToLower(src.Quote))
+		quotes.WriteString("\n")
+	}
+	if !hasLaw {
+		return lead + "the words change only to say what a statute or a regulation says: cite the section and quote it. Guidance, a booklet or a court opinion does not allow a rewrite; leave the statement and say so when the page is recorded as stuck", nil
+	}
+	q := strings.ReplaceAll(quotes.String(), ",", "")
+	for _, num := range bodyNumber.FindAllString(m.Statement.BodyMD, -1) {
+		num = strings.TrimSuffix(strings.ReplaceAll(num, ",", ""), ".")
+		if regexp.MustCompile(`(^|[^\d.])` + regexp.QuoteMeta(num) + `([^\d]|$)`).MatchString(q) {
+			continue
+		}
+		if w, ok := numberWords[num]; ok && strings.Contains(q, w) {
+			continue
+		}
+		return lead + fmt.Sprintf("the number %s in the new words is in none of the stored quotes", num), nil
+	}
+	return "", nil
 }
 
 func followersOf(fs []IngestStatementParams, lang, stage string) []IngestStatementParams {

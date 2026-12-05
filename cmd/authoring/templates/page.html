@@ -110,6 +110,8 @@
     {{if .Row.WorkedAt}}<p class="muted small" style="margin-top:12px">Last worked {{datetime .Row.WorkedAt}} · {{.Row.Kept}} kept, {{.Row.Discarded}} discarded</p>{{end}}
   </section>
 
+  {{range .NoLaw}}<p class="box note" style="max-width:860px"><b>No law found</b> · {{.Question}} <span class="muted">· searched: {{join .Record.SourcesChecked "; "}} · {{.Record.CheckedBy}}, {{date .Record.CheckedAt}}</span></p>{{end}}
+
   {{range .TopNotes}}<p class="box warn" style="max-width:860px">{{if .Lead}}<b>{{.Lead}}</b> {{end}}{{.BodyMD}}</p>{{end}}
 
   {{if .Revision}}

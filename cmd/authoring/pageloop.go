@@ -247,7 +247,14 @@ type pageView struct {
 	PageTodos []store.PageFlag
 	Hold      *store.PageFlag
 	Discarded []store.PageStep
-	Msg       string
+	// NoLaw is the "searched, no law found" records behind the page.
+	NoLaw []noLawView
+	Msg   string
+}
+
+type noLawView struct {
+	Question string
+	Record   store.CoverageRecord
 }
 
 func (s *srv) loopPage(w http.ResponseWriter, r *http.Request) {
@@ -288,6 +295,18 @@ func (s *srv) loopPage(w http.ResponseWriter, r *http.Request) {
 		for _, q := range append(shapes[0].Questions, shapes[0].Size.Extras...) {
 			question[q.Slug] = q.Question
 		}
+	}
+	records, err := s.pg.PageCoverageRecords(ctx, v.Row.PageID)
+	if err != nil {
+		s.serverError(w, err)
+		return
+	}
+	for _, rec := range records {
+		q := question[rec.ConceptSlug]
+		if q == "" {
+			q = rec.ConceptSlug
+		}
+		v.NoLaw = append(v.NoLaw, noLawView{Question: q, Record: rec})
 	}
 	fails := map[string][]string{}
 	for _, f := range v.Row.Findings {

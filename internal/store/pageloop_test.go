@@ -263,7 +263,7 @@ func TestPageLoop_eachJobHasItsOwnTries(t *testing.T) {
 }
 
 func TestPageLoop_aStatementLeavesOnlyToMeetACap(t *testing.T) {
-	pg, page, keys, cite := loopPage(t)
+	pg, page, keys, _ := loopPage(t)
 	ctx := context.Background()
 	// Removing the failing statement would clear its check. It is refused.
 	gone := pageMove(page, store.RoleResearch, "voice", store.Move{Kind: store.MoveRemove, Key: keys[1]})
@@ -271,17 +271,6 @@ func TestPageLoop_aStatementLeavesOnlyToMeetACap(t *testing.T) {
 	if _, err := pg.ApplyChange(ctx, gone); err == nil || !strings.Contains(err.Error(), "under a cap") {
 		t.Fatalf("err = %v; a failing statement is not removed to clear its check", err)
 	}
-	// A new source backs the words as written. It does not bring new words.
-	claim := store.Change{PlaybookID: page, Check: "voice", CheckKey: keys[1], By: store.ActorPageLoop, Session: "test-run", Role: store.RoleResearch,
-		Moves: []store.Move{{Kind: store.MoveClaim, Key: keys[1], Statement: store.IngestStatementParams{BodyMD: "The landlord has 14 days.", Sources: []store.IngestCitationParams{cite}}}}}
-	res, err := pg.ApplyChange(ctx, claim)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if res.Kept || !strings.Contains(res.Why, "keeps the statement's words") {
-		t.Fatalf("kept=%v why=%q; a claim move does not change the words", res.Kept, res.Why)
-	}
-
 	overSize(t, pg, page)
 	two := pageMove(page, store.RoleResearch, "over-statements", store.Move{Kind: store.MoveRemove, Key: keys[1]})
 	two.Moves = append(two.Moves, store.Move{Kind: store.MoveRemove, Key: keys[2]})
@@ -745,5 +734,159 @@ func TestPageLoop_codeQuoteWaitsForAPersonsRead(t *testing.T) {
 	}
 	if p, err = pg.TopicPageOf(ctx, page); err != nil || p.State != store.PageConfirm {
 		t.Fatalf("after 200 days: state=%s err=%v", p.State, err)
+	}
+}
+
+// A claim move may change a statement's words only toward the law itself
+// (D12): a statute or regulation is cited and quoted, the question stays,
+// every number is in a quote, and the agent says why. The rewrite leaves a
+// note on the statement.
+func TestPageLoop_rewriteOnlyTowardTheLaw(t *testing.T) {
+	pg, page, keys, cite := loopPage(t)
+	ctx := context.Background()
+	body := "The landlord must send your deposit back within 14 days after you move out."
+	rewrite := func(src store.IngestCitationParams, why string) store.Change {
+		return store.Change{PlaybookID: page, Check: "voice", CheckKey: keys[1], By: store.ActorPageLoop, Session: "test-run", Role: store.RoleResearch, Why: why,
+			Moves: []store.Move{{Kind: store.MoveClaim, Key: keys[1], Statement: store.IngestStatementParams{BodyMD: body, Sources: []store.IngestCitationParams{src}}}}}
+	}
+	refused := func(c store.Change, want string) {
+		t.Helper()
+		res, err := pg.ApplyChange(ctx, c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Kept || !strings.Contains(res.Why, want) {
+			t.Fatalf("kept=%v why=%q; want a refusal about %q", res.Kept, res.Why, want)
+		}
+	}
+	law := cite
+	law.Quote = "shall return the deposit within fourteen (14) days"
+	refused(rewrite(law, ""), "says in")
+	refused(rewrite(cite, "The section says 14 days, not 30."), "number 14")
+
+	guide, err := pg.UpsertSource(ctx, store.UpsertSourceParams{URL: "https://example.gov/guide-" + t.Name(), Publisher: "Example", Kind: "gov_guidance"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	weak := law
+	weak.SourceID = guide.ID
+	refused(rewrite(weak, "The guide says 14 days."), "statute or a regulation")
+
+	two := rewrite(law, "The section says 14 days, not 30.")
+	two.Moves = append(two.Moves, store.Move{Kind: store.MoveTip, Key: keys[0], Advice: "keep-a-record"})
+	refused(two, "only move")
+
+	res, err := pg.ApplyChange(ctx, rewrite(law, "The section says 14 days, not 30."))
+	if err != nil || !res.Kept {
+		t.Fatalf("a rewrite to the statute's words: kept=%v why=%q err=%v", res.Kept, res.Why, err)
+	}
+	notes, err := pg.ReferenceNotes(ctx, []string{keys[1]})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := notes[keys[1]]; len(n) != 1 || !strings.Contains(n[0].Body, loopHard) || !strings.Contains(n[0].Body, "not 30") {
+		t.Fatalf("notes = %+v; a rewrite records what the statement said and why", n)
+	}
+}
+
+// "No law found" takes two searches by two agents (D12).
+func TestPageLoop_noLawTakesTwoSearches(t *testing.T) {
+	pg, page, _, _ := loopPage(t)
+	ctx := context.Background()
+	if _, err := pg.Pool().Exec(ctx, `
+		INSERT INTO topic_questions (topic_id, concept_id, role, stage, position, answer)
+		SELECT pb.topic_id, c.id, 'must', 'Before you move', 10, '' FROM playbooks pb, concepts c
+		WHERE pb.id = $1 AND c.slug = 'duty-to-mitigate'`, page); err != nil {
+		t.Fatal(err)
+	}
+	mint := func(role string) string {
+		t.Helper()
+		tok, err := pg.MintAgent(ctx, "test-run", role, page)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tok
+	}
+	research, checker, fixer := mint(store.RoleResearch), mint(store.RoleChecker), mint(store.RoleFixer)
+	gaps := func() int {
+		t.Helper()
+		p, err := pg.TopicPageOf(ctx, page)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(p.Gaps)
+	}
+	if gaps() != 1 {
+		t.Fatalf("gaps = %d; the page has one unanswered question", gaps())
+	}
+	looked := []string{"the rental act", "the court's guides"}
+	if err := pg.ProposeNoLaw(ctx, page, fixer, "duty-to-mitigate", looked); err == nil {
+		t.Fatal("the fixer proposed a no-law record")
+	}
+	if err := pg.ProposeNoLaw(ctx, page, research, "pay-and-stay", looked); err == nil {
+		t.Fatal("a question the page does not have was proposed")
+	}
+	if err := pg.ProposeNoLaw(ctx, page, research, "duty-to-mitigate", nil); err == nil {
+		t.Fatal("a finding with no search was taken")
+	}
+	if err := pg.ProposeNoLaw(ctx, page, research, "duty-to-mitigate", looked); err != nil {
+		t.Fatal(err)
+	}
+	if gaps() != 1 {
+		t.Fatal("one search filed the record")
+	}
+	// The research agent cannot be its own second search.
+	if _, err := pg.CheckNoLaw(ctx, page, research, "duty-to-mitigate", false, looked, ""); err == nil {
+		t.Fatal("the research agent checked its own finding")
+	}
+	if _, err := pg.CheckNoLaw(ctx, page, checker, "duty-to-mitigate", true, []string{"court opinions"}, ""); err == nil {
+		t.Fatal("a found law with nothing said about it was taken")
+	}
+	filed, err := pg.CheckNoLaw(ctx, page, checker, "duty-to-mitigate", false, []string{"court opinions"}, "")
+	if err != nil || !filed {
+		t.Fatalf("filed=%v err=%v", filed, err)
+	}
+	if gaps() != 0 {
+		t.Fatal("the record does not answer the question")
+	}
+	recs, err := pg.PageCoverageRecords(ctx, page)
+	if err != nil || len(recs) != 1 || len(recs[0].SourcesChecked) != 3 {
+		t.Fatalf("records = %+v err=%v; the record lists both searches", recs, err)
+	}
+}
+
+// When the second search finds law, nothing is filed and the page gets a
+// to-do.
+func TestPageLoop_secondSearchFindsLaw(t *testing.T) {
+	pg, page, _, _ := loopPage(t)
+	ctx := context.Background()
+	if _, err := pg.Pool().Exec(ctx, `
+		INSERT INTO topic_questions (topic_id, concept_id, role, stage, position, answer)
+		SELECT pb.topic_id, c.id, 'must', 'Before you move', 10, '' FROM playbooks pb, concepts c
+		WHERE pb.id = $1 AND c.slug = 'duty-to-mitigate'`, page); err != nil {
+		t.Fatal(err)
+	}
+	research, err := pg.MintAgent(ctx, "test-run", store.RoleResearch, page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checker, err := pg.MintAgent(ctx, "test-run", store.RoleChecker, page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := pg.ProposeNoLaw(ctx, page, research, "duty-to-mitigate", []string{"the rental act"}); err != nil {
+		t.Fatal(err)
+	}
+	filed, err := pg.CheckNoLaw(ctx, page, checker, "duty-to-mitigate", true, []string{"court opinions"}, "Smith v. Jones says the landlord must try to re-rent.")
+	if err != nil || filed {
+		t.Fatalf("filed=%v err=%v", filed, err)
+	}
+	recs, err := pg.PageCoverageRecords(ctx, page)
+	if err != nil || len(recs) != 0 {
+		t.Fatalf("records = %+v err=%v; nothing is filed when law is found", recs, err)
+	}
+	flags, err := pg.OpenPageFlags(ctx, page)
+	if err != nil || len(flags) != 1 || !strings.Contains(flags[0].Note, "Smith v. Jones") {
+		t.Fatalf("flags = %+v err=%v; what was found is a to-do on the page", flags, err)
 	}
 }

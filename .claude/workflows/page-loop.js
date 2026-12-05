@@ -5,6 +5,7 @@ export const meta = {
   phases: [
     { title: 'Fix', detail: 'one fixer per page, with the sources the page has', model: 'sonnet' },
     { title: 'Research', detail: 'pages with work left: new sources, then stuck' },
+    { title: 'Second search', detail: 'a fresh agent searches again before "no law found" is filed' },
     { title: 'Read', detail: 'pages with nothing failing: every statement against its stored quote' },
   ],
 }
@@ -19,7 +20,7 @@ const cmd = (args && args.cmd) || 'bin/prod triage'
 const topic = args && args.topic
 const pages = (args && args.pages) || []
 if (!topic || !pages.length) {
-  throw new Error('args: { topic, pages: [{place, page, fixer, research, reader}] } from `triage loop start`')
+  throw new Error('args: { topic, pages: [{place, page, fixer, research, reader, checker}] } from `triage loop start`')
 }
 
 const RESULT = {
@@ -30,6 +31,7 @@ const RESULT = {
     discarded: { type: 'integer' },
     left: { type: 'string', description: 'what still fails and what would fix it; empty when clean' },
     stuck_reason: { type: 'string', description: 'the reason recorded with `loop stuck`, if any' },
+    nolaw: { type: 'array', items: { type: 'string' }, description: 'research only: the concept slug of each question you proposed "no law found" for with `loop nolaw`' },
   },
   required: ['clean', 'kept', 'discarded', 'left'],
 }
@@ -83,12 +85,37 @@ You have every move, including claim and add. A new source follows the citation-
 On an Arkansas, Georgia, Mississippi or Tennessee page, when no act, court opinion or government copy has the words, cite the official code by section (read .claude/skills/state-review-loop/no-free-code-states.md first). Never fetch a LexisNexis address. The quote waits for a person's read, and that is a finished page for you, not a stuck one.
 
 A claim move keeps the statement's words and brings the source that backs them. Do not change what a statement says to fit a source you found.
-A source backs an answer only if it is about renting a home. A case about a commercial lease, farm land or another kind of contract is not a source for this page. If the state has no law on a question, add nothing for it and say so in the stuck reason, with where you looked.
+One exception, when the law itself says something else than the statement: a claim move may rewrite the statement to say what a statute or regulation says. The command holds it to this: the section is cited and quoted, the statement keeps its question and section, it is the only move of the change, every number in the new words is in a stored quote, and "why" says what the statement said and what the law says. Guidance, a booklet or a court opinion never allows a rewrite.
+A source backs an answer only if it is about renting a home. A case about a commercial lease, farm land or another kind of contract is not a source for this page. If the state has no law on a question, add nothing for it. Propose the record instead: ${cmd} loop nolaw ${p.page} -token ${p.research} -concept <slug> -searched "<every place you searched; separated by semicolons>". Nothing is filed yet: another agent searches again first. List the slug in "nolaw". If that question is the only thing left, do not record the page as stuck; leave it. The command refuses this for Arkansas, Georgia, Mississippi and Tennessee, where a search cannot reach the code.
 A statement is removed only to bring the page under a cap, one per change, and never to make room for a new one. Your two tries at a page move are your own; the fixer's do not count against you.
 
 If nothing fails when you finish: ${cmd} loop release ${p.page} -token ${p.research}
 If something still fails and no change passed: ${cmd} loop stuck ${p.page} -token ${p.research} -reason "..."
 The reason is for a person: one or two short sentences in the editorial voice, what fails and why no change passed.`
+
+const checker = (p, slugs) => `You make a second, separate search of the law for one page of the page loop.
+
+Topic: ${topic}. Place: ${p.place}. Page id: ${p.page}.
+Questions, by concept slug: ${slugs.join(', ')}. Their wording is in: ${cmd} shape ${topic} -json
+
+For each question, find out whether the law of ${p.place} says anything on it for a person renting a home. Search the statutes, the court opinions and the state's own guidance yourself, following the citation-research skill. You are not told what anyone else found, and you do not look at the page or its history. A source about a commercial lease or farm land does not count.
+
+Then, for each question:
+- You found nothing: ${cmd} loop nolaw-check ${p.page} -token ${p.checker} -concept <slug> -result none -searched "<every place you searched; separated by semicolons>"
+- You found law: ${cmd} loop nolaw-check ${p.page} -token ${p.checker} -concept <slug> -result found -searched "<...>" -note "<the source, its address, and the words that answer the question>"
+
+Say "found" only for a source you read. If in doubt whether it covers a renter's home, say found and say why in the note: a person decides.
+A command that refuses says why. Do not look for a way around a refusal. Work only through these commands.`
+
+const CHECK = {
+  type: 'object',
+  properties: {
+    none: { type: 'array', items: { type: 'string' }, description: 'concept slugs you also found no law for' },
+    found: { type: 'array', items: { type: 'string' }, description: 'concept slugs you found law for' },
+    refused: { type: 'string' },
+  },
+  required: ['none', 'found'],
+}
 
 const reader = (p) => `You are the reader for one page of the page loop. You did not write it. You change nothing.
 
@@ -110,6 +137,14 @@ const results = await pipeline(
     if (prev.fix && prev.fix.clean) return prev
     const r = await agent(research(p, prev.fix), { label: `research ${p.place}`, phase: 'Research', schema: RESULT })
     return { ...prev, research: r }
+  },
+  async (prev, p) => {
+    // "No law found" is filed only after a second agent, told nothing of
+    // the first one's finding, has searched too. The command holds that.
+    const slugs = (prev.research && prev.research.nolaw) || []
+    if (!slugs.length || !p.checker) return prev
+    const r = await agent(checker(p, slugs), { label: `second search ${p.place}`, phase: 'Second search', schema: CHECK })
+    return { ...prev, check: r }
   },
   async (prev, p) => {
     // The reader runs unless the page was recorded as stuck. Whether

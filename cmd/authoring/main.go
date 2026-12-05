@@ -1259,6 +1259,7 @@ func parseStatementTag(v string) (conceptSlug, topicRefSlug string) {
 // cannot be missing where the templates are parsed for rendering checks.
 var templateFuncs = template.FuncMap{
 	"date":      fmtDate,
+	"join":      strings.Join,
 	"datetime":  fmtDateTime,
 	"inc":       func(i int) int { return i + 1 }, // 1-based row numbers
 	"dec":       func(i int) int { return i - 1 }, // back to a 0-based card id

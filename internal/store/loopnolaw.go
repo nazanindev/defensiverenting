@@ -1,0 +1,202 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// "No law found" from the page loop (ADR-037 D12). One agent's failed
+// search is not a finding. The research agent proposes the record with
+// where it looked. A second agent, which is given the place and the
+// question and nothing else, searches again. The record is filed only when
+// the second search also finds nothing. If it finds a law, that goes on the
+// page as a to-do and nothing is filed.
+
+// NoLawProposal is a research agent's finding that waits for the second
+// search.
+type NoLawProposal struct {
+	ID       int64
+	Concept  string
+	Searched []string
+}
+
+func cleanList(in []string) []string {
+	var out []string
+	for _, s := range in {
+		if s = strings.TrimSpace(s); s != "" && !slices.Contains(out, s) {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// pagePlace returns the slug of a page's place and of the state it is in.
+func (pg *PG) pagePlace(ctx context.Context, playbookID int64) (place, state string, err error) {
+	var kind, parent string
+	err = pg.pool.QueryRow(ctx, `
+		SELECT j.slug, j.kind, COALESCE(p.slug, '')
+		FROM playbooks pb JOIN jurisdictions j ON j.id = pb.jurisdiction_id
+		LEFT JOIN jurisdictions p ON p.id = j.parent_id
+		WHERE pb.id = $1`, playbookID).Scan(&place, &kind, &parent)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", "", ErrNotFound
+	}
+	state = place
+	if kind == "city" {
+		state = parent
+	}
+	return place, state, err
+}
+
+// ProposeNoLaw records the research agent's finding that a place has no law
+// for one of the page's unanswered questions.
+func (pg *PG) ProposeNoLaw(ctx context.Context, playbookID int64, token, concept string, searched []string) error {
+	a, err := pg.AgentOf(ctx, token)
+	if err != nil {
+		return err
+	}
+	if a.Role != RoleResearch || a.Page != playbookID {
+		return fmt.Errorf("the token is for the %s of page %d; the research agent of page %d proposes this", a.Role, a.Page, playbookID)
+	}
+	concept = strings.TrimSpace(concept)
+	searched = cleanList(searched)
+	if len(searched) == 0 {
+		return errors.New("name every place you searched, with -searched")
+	}
+	_, state, err := pg.pagePlace(ctx, playbookID)
+	if err != nil {
+		return err
+	}
+	// Where the code is only on a site software cannot read, a search by
+	// software that finds nothing proves nothing (ADR-038).
+	if PersonReadCode(state) != "" {
+		return fmt.Errorf("%s publishes its code where no command can read it, so a search here cannot show there is no law; record the page as stuck and say where you looked", state)
+	}
+	pa, err := pg.auditPage(ctx, pg.pool, playbookID)
+	if err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(pa.Input.Gaps(), func(g AuditConcept) bool { return g.Slug == concept }) {
+		return fmt.Errorf("%q is not a question this page still has to answer", concept)
+	}
+	_, err = pg.pool.Exec(ctx, `
+		INSERT INTO nolaw_proposals (playbook_id, concept_slug, searched, proposed_by) VALUES ($1, $2, $3, $4)
+		ON CONFLICT (playbook_id, concept_slug) WHERE outcome = ''
+		DO UPDATE SET searched = EXCLUDED.searched, proposed_by = EXCLUDED.proposed_by, created_at = NOW()`,
+		playbookID, concept, searched, tokenHash(token))
+	return err
+}
+
+// OpenNoLawProposals lists a page's findings that wait for the second
+// search.
+func (pg *PG) OpenNoLawProposals(ctx context.Context, playbookID int64) ([]NoLawProposal, error) {
+	rows, err := pg.pool.Query(ctx, `
+		SELECT id, concept_slug, searched FROM nolaw_proposals
+		WHERE playbook_id = $1 AND outcome = '' ORDER BY id`, playbookID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []NoLawProposal
+	for rows.Next() {
+		var p NoLawProposal
+		if err := rows.Scan(&p.ID, &p.Concept, &p.Searched); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// CheckNoLaw records the second search. found says the second agent found
+// law on the question: then nothing is filed and what it found becomes a
+// to-do on the page. Otherwise the coverage record is filed with both
+// searches. It reports whether a record was filed.
+func (pg *PG) CheckNoLaw(ctx context.Context, playbookID int64, token, concept string, found bool, searched []string, note string) (bool, error) {
+	a, err := pg.AgentOf(ctx, token)
+	if err != nil {
+		return false, err
+	}
+	if a.Role != RoleChecker || a.Page != playbookID {
+		return false, fmt.Errorf("the token is for the %s of page %d; the second search is the checker's", a.Role, a.Page)
+	}
+	concept, note = strings.TrimSpace(concept), strings.TrimSpace(note)
+	searched = cleanList(searched)
+	if len(searched) == 0 {
+		return false, errors.New("name every place you searched, with -searched")
+	}
+	if found && note == "" {
+		return false, errors.New("say what you found and where, with -note")
+	}
+	var id int64
+	var first []string
+	var proposer string
+	err = pg.pool.QueryRow(ctx, `
+		SELECT id, searched, proposed_by FROM nolaw_proposals
+		WHERE playbook_id = $1 AND concept_slug = $2 AND outcome = ''`, playbookID, concept).Scan(&id, &first, &proposer)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, fmt.Errorf("no finding for %q waits on page %d", concept, playbookID)
+	}
+	if err != nil {
+		return false, err
+	}
+	me := tokenHash(token)
+	if proposer == me {
+		return false, errors.New("the second search is made by another agent than the first")
+	}
+	outcome := "filed"
+	if found {
+		outcome = "found"
+		if _, _, err := pg.FilePageFlag(ctx, playbookID, PageFlagTodo,
+			fmt.Sprintf("A second search found law for the question %q: %s", concept, note), nil, ActorPageLoop); err != nil {
+			return false, err
+		}
+	} else {
+		place, _, err := pg.pagePlace(ctx, playbookID)
+		if err != nil {
+			return false, err
+		}
+		if err := pg.FileCoverageRecord(ctx, FileCoverageParams{
+			JurisdictionSlug: place, ConceptSlug: concept,
+			SourcesChecked: cleanList(append(slices.Clone(first), searched...)),
+			Note:           "Two separate searches by the page loop found no law for a renter's home.",
+			By:             ActorPageLoop,
+		}); err != nil {
+			return false, err
+		}
+	}
+	_, err = pg.pool.Exec(ctx, `
+		UPDATE nolaw_proposals SET outcome = $2, checked_by = $3, checked_at = NOW(), check_note = $4 WHERE id = $1`,
+		id, outcome, me, note)
+	return !found, err
+}
+
+// PageCoverageRecords lists the "no law found" records behind a page: its
+// place, and the questions its topic must answer.
+func (pg *PG) PageCoverageRecords(ctx context.Context, playbookID int64) ([]CoverageRecord, error) {
+	rows, err := pg.pool.Query(ctx, `
+		SELECT c.slug, r.sources_checked, r.note, r.checked_by, r.checked_at
+		FROM playbooks pb
+		JOIN coverage_records r ON r.jurisdiction_id = pb.jurisdiction_id
+		JOIN concepts c ON c.id = r.concept_id
+		JOIN topic_questions tq ON tq.concept_id = c.id AND tq.topic_id = pb.topic_id
+		WHERE pb.id = $1 ORDER BY tq.position`, playbookID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []CoverageRecord
+	for rows.Next() {
+		var r CoverageRecord
+		if err := rows.Scan(&r.ConceptSlug, &r.SourcesChecked, &r.Note, &r.CheckedBy, &r.CheckedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}

@@ -59,6 +59,10 @@ func loop(ctx context.Context, pg *store.PG, args []string) {
 		loopRelease(ctx, pg, args[1:])
 	case "hold":
 		loopHold(ctx, pg, args[1:])
+	case "nolaw":
+		loopNoLaw(ctx, pg, args[1:])
+	case "nolaw-check":
+		loopNoLawCheck(ctx, pg, args[1:])
 	case "reset":
 		fs := flag.NewFlagSet("loop reset", flag.ExitOnError)
 		id := idAndFlags(fs, args[1:])
@@ -207,20 +211,23 @@ type loopFinding struct {
 }
 
 type loopPageOut struct {
-	PageID        int64                `json:"page_id"`
-	Status        string               `json:"status"`
-	Topic         string               `json:"topic"`
-	Place         string               `json:"place"`
-	Title         string               `json:"title"`
-	LiveID        int64                `json:"live_id,omitempty"`
-	ClaimedBy     string               `json:"claimed_by,omitempty"`
-	StuckReason   string               `json:"stuck_reason,omitempty"`
-	PageFails     []loopFinding        `json:"page_fails,omitempty"`
-	Gaps          []store.AuditConcept `json:"gaps,omitempty"`
-	PageTodos     []pageFlagOut        `json:"page_todos,omitempty"`
-	PageNotes     []string             `json:"page_notes,omitempty"`
-	Statements    []loopStatement      `json:"statements"`
-	RecentDiscard []string             `json:"recent_discards,omitempty"`
+	PageID      int64                `json:"page_id"`
+	Status      string               `json:"status"`
+	Topic       string               `json:"topic"`
+	Place       string               `json:"place"`
+	Title       string               `json:"title"`
+	LiveID      int64                `json:"live_id,omitempty"`
+	ClaimedBy   string               `json:"claimed_by,omitempty"`
+	StuckReason string               `json:"stuck_reason,omitempty"`
+	PageFails   []loopFinding        `json:"page_fails,omitempty"`
+	Gaps        []store.AuditConcept `json:"gaps,omitempty"`
+	PageTodos   []pageFlagOut        `json:"page_todos,omitempty"`
+	PageNotes   []string             `json:"page_notes,omitempty"`
+	// NoLawWaiting is the questions a research agent found no law for, each
+	// waiting for a second search.
+	NoLawWaiting  []string        `json:"nolaw_waiting,omitempty"`
+	Statements    []loopStatement `json:"statements"`
+	RecentDiscard []string        `json:"recent_discards,omitempty"`
 }
 
 func finding(f store.AuditFinding) loopFinding {
@@ -256,6 +263,13 @@ func loopPage(ctx context.Context, pg *store.PG, args []string) {
 			continue
 		}
 		byKey[f.Key] = append(byKey[f.Key], finding(f))
+	}
+	waiting, err := pg.OpenNoLawProposals(ctx, id)
+	if err != nil {
+		fatal(err)
+	}
+	for _, w := range waiting {
+		out.NoLawWaiting = append(out.NoLawWaiting, w.Concept)
 	}
 	flags, err := pg.OpenPageFlags(ctx, id)
 	if err != nil {
@@ -371,6 +385,7 @@ type startRow struct {
 	Fixer    string `json:"fixer"`
 	Research string `json:"research"`
 	Reader   string `json:"reader"`
+	Checker  string `json:"checker"`
 }
 
 // loopStart takes the pages of a topic that have work left, as many as a
@@ -421,7 +436,7 @@ func loopStart(ctx context.Context, pg *store.PG, args []string) {
 			continue
 		}
 		row := startRow{Place: p.Place, Page: draft}
-		for role, into := range map[string]*string{store.RoleFixer: &row.Fixer, store.RoleResearch: &row.Research, store.RoleReader: &row.Reader} {
+		for role, into := range map[string]*string{store.RoleFixer: &row.Fixer, store.RoleResearch: &row.Research, store.RoleReader: &row.Reader, store.RoleChecker: &row.Checker} {
 			if *into, err = pg.MintAgent(ctx, *session, role, draft); err != nil {
 				fatal(err)
 			}
@@ -592,6 +607,44 @@ func loopChange(ctx context.Context, pg *store.PG, args []string) {
 	} else {
 		fmt.Printf("%d changes; %d would be kept; %d would be discarded; nothing written (add -apply)\n", len(changes), kept, discarded)
 	}
+}
+
+// loopNoLaw is the research agent's finding that the place has no law for
+// one of the page's questions. Nothing is filed until a second agent has
+// searched too (loop nolaw-check).
+func loopNoLaw(ctx context.Context, pg *store.PG, args []string) {
+	fs := flag.NewFlagSet("loop nolaw", flag.ExitOnError)
+	token := fs.String("token", "", "the research token")
+	concept := fs.String("concept", "", "the question's concept slug, as the page's gaps name it")
+	searched := fs.String("searched", "", "every place searched, separated by semicolons")
+	id := idAndFlags(fs, args)
+	if err := pg.ProposeNoLaw(ctx, id, *token, *concept, strings.Split(*searched, ";")); err != nil {
+		fatal(err)
+	}
+	fmt.Printf("page %d: the finding for %s waits for a second search; nothing is filed yet\n", id, *concept)
+}
+
+// loopNoLawCheck records the second search.
+func loopNoLawCheck(ctx context.Context, pg *store.PG, args []string) {
+	fs := flag.NewFlagSet("loop nolaw-check", flag.ExitOnError)
+	token := fs.String("token", "", "the checker token")
+	concept := fs.String("concept", "", "the question's concept slug")
+	result := fs.String("result", "", "none: you found no law either; found: you found law on the question")
+	searched := fs.String("searched", "", "every place searched, separated by semicolons")
+	note := fs.String("note", "", "with -result found: the source and what it says")
+	id := idAndFlags(fs, args)
+	if *result != "none" && *result != "found" {
+		fatal(errors.New("loop nolaw-check: -result is none or found"))
+	}
+	filed, err := pg.CheckNoLaw(ctx, id, *token, *concept, *result == "found", strings.Split(*searched, ";"), *note)
+	if err != nil {
+		fatal(err)
+	}
+	if filed {
+		fmt.Printf("page %d: no law found for %s is on record, with both searches\n", id, *concept)
+		return
+	}
+	fmt.Printf("page %d: nothing filed for %s; what you found is a to-do on the page\n", id, *concept)
 }
 
 // statePlace is the slug of the state a page's place is in: the place

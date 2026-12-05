@@ -111,12 +111,13 @@ A rule an agent could skip is enforced by the command, not written in the skill.
 | Five pages at a time | A run holds five pages at most. |
 | Cuts before statement fixes | While a page is over its size, a statement fix for another check is discarded. |
 | A page ends one of two ways | A page with a failing check or an open to-do is not released. It is fixed or recorded as stuck. Only the run that holds it records it as stuck, and only while something fails. |
-| Each agent has one job | A run gives each agent a token for its job and its page: fixer, research or reader. A command reads the job from the token. |
+| Each agent has one job | A run gives each agent a token for its job and its page: fixer, research, reader or checker. A command reads the job from the token. |
 | A new source is research | The fixer's `claim` and `add` moves are refused. |
 | Research before a person | Only the research agent records a page as stuck. |
 | The reader is not the writer | A page the loop works is stamped only with its reader's token, and only once nothing on it fails. |
 | A statement leaves only to meet a cap | A removal names a size check that fails, or a to-do, and takes one statement. Removing a failing statement to clear its own check is refused. |
-| A new source backs the words as written | A `claim` move that changes the statement's words is discarded. A changed claim is a person's call. |
+| A new source backs the words as written | A `claim` move that changes the statement's words is discarded, with one exception: a rewrite toward the law. The new words must be backed by a statute or regulation that is cited and quoted. The statement keeps its question and section. The rewrite is the only move of its change. Every number in the new words is in a stored quote. The agent says what changed, and that is left as a note on the statement. (2026-12-05: without this, a page written from a booklet could not be corrected to the code.) |
+| No law found takes two searches | The research agent proposes the record with where it looked. A second agent, with its own token and told only the place and the question, searches again. The record is filed only when both find nothing. If the second finds law, it becomes a to-do on the page. Refused in the four states whose code no command can read (ADR-038). The record needs no person's confirm and is shown on the page screen. |
 | No quote on an agent's word | The loop reads every new quote from the live source itself. A source this machine cannot read is not a source for a change. |
 | Each job has its own tries | The two tries at a page move are counted per job. Once the tries at a cut are used, the cuts-first rule yields. |
 | The order and the models | The run is a script (`.claude/workflows/page-loop.js`): for each page a fixer on Sonnet, then a research agent if work is left, then a reader if nothing fails. The session does not choose. |

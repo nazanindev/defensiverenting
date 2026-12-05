@@ -804,6 +804,7 @@ const (
 	RoleFixer    = "fixer"    // rewords, relabels, fits quotes, cuts, merges, orders, places tips
 	RoleResearch = "research" // every move, new sources included; records a page as stuck
 	RoleReader   = "reader"   // stamps statements; changes nothing
+	RoleChecker  = "checker"  // makes the second search before "no law found" is filed
 )
 
 // LoopAgent is one agent of a run: its job and the one page it may work.
@@ -822,7 +823,7 @@ func tokenHash(token string) string {
 // page.
 func (pg *PG) MintAgent(ctx context.Context, session, role string, playbookID int64) (string, error) {
 	session = strings.TrimSpace(session)
-	if role != RoleFixer && role != RoleResearch && role != RoleReader {
+	if role != RoleFixer && role != RoleResearch && role != RoleReader && role != RoleChecker {
 		return "", fmt.Errorf("no such job %q", role)
 	}
 	var held bool
