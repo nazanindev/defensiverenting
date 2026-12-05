@@ -73,6 +73,12 @@ type Move struct {
 // sizeChecks are the page checks a cut or a merge fixes.
 var sizeChecks = map[string]bool{"over-statements": true, "over-words": true}
 
+// cutChecks are the checks a removal may name: the page is over one of its
+// caps. A statement never leaves the page to clear a check on itself, since
+// removing a failing statement always lowers the count of failures and says
+// nothing about what the page lost.
+var cutChecks = map[string]bool{"over-statements": true, "over-words": true, "over-extras": true}
+
 // statementFix says whether a move rewrites a statement in place.
 func (m Move) statementFix() bool {
 	switch m.Kind {
@@ -173,6 +179,18 @@ func (pg *PG) ApplyChange(ctx context.Context, c Change) (ChangeResult, error) {
 	default:
 		return res, errors.New("a change comes from the fixer or the research agent")
 	}
+	removes := 0
+	for _, m := range c.Moves {
+		if m.Kind == MoveRemove {
+			removes++
+		}
+	}
+	if removes > 0 && c.Check != CheckTodo && !cutChecks[c.Check] {
+		return res, fmt.Errorf("a statement is removed only to bring the page under a cap (%s) or to do a to-do; a statement that fails %s is fixed, or the page is recorded as stuck", cutCheckList(), c.Check)
+	}
+	if removes > 1 {
+		return res, errors.New("a change removes one statement; the page is judged again before the next one goes")
+	}
 	if err := pg.pool.QueryRow(ctx, `SELECT nextval('page_change_seq')`).Scan(&res.ChangeID); err != nil {
 		return res, err
 	}
@@ -221,12 +239,34 @@ func (pg *PG) ApplyChange(ctx context.Context, c Change) (ChangeResult, error) {
 			return discardf("check %s does not fail here%s; read the page's failing checks again", c.Check, onKey(c.CheckKey))
 		}
 
+		// A page move gets two tries per check and per job (D4): the research
+		// agent's tries are its own, so a cut the fixer could not make is
+		// still open to it.
+		triesUsed := func(check string) (int, error) {
+			var used int
+			err := tx.QueryRow(ctx, `
+				SELECT count(DISTINCT change_id) FROM page_steps
+				WHERE playbook_id = $1 AND check_code = $2 AND NOT kept AND role = $5
+				  AND kind = ANY($3) AND created_at > COALESCE($4, '-infinity'::timestamptz)`,
+				c.PlaybookID, check, []string{MoveAdd, MoveRemove, MoveMerge, MoveOrder}, retryAt, c.Role).Scan(&used)
+			return used, err
+		}
+
 		// Cuts come before polish (D4): while the page is over its size, a
 		// statement fix for another check is not tried, since the statement
-		// may be the one that goes.
+		// may be the one that goes. Once the tries at a cut are used the
+		// rule yields, so one cap that cannot be met does not hold every
+		// other fix on the page.
 		if c.Check != CheckTodo && !sizeChecks[c.Check] && slices.ContainsFunc(c.Moves, Move.statementFix) {
 			for code := range sizeChecks {
-				if countCheck(before.Findings, code, "") > 0 {
+				if countCheck(before.Findings, code, "") == 0 {
+					continue
+				}
+				used, err := triesUsed(code)
+				if err != nil {
+					return err
+				}
+				if used < pageMoveTries {
 					return discardf("the page fails %s; cut or merge to size before fixing a statement", code)
 				}
 			}
@@ -234,17 +274,13 @@ func (pg *PG) ApplyChange(ctx context.Context, c Change) (ChangeResult, error) {
 
 		hasPageMove := slices.ContainsFunc(c.Moves, Move.pageMove)
 		if hasPageMove {
-			var used int
-			if err := tx.QueryRow(ctx, `
-				SELECT count(DISTINCT change_id) FROM page_steps
-				WHERE playbook_id = $1 AND check_code = $2 AND NOT kept
-				  AND kind = ANY($3) AND created_at > COALESCE($4, '-infinity'::timestamptz)`,
-				c.PlaybookID, c.Check, []string{MoveAdd, MoveRemove, MoveMerge, MoveOrder}, retryAt).Scan(&used); err != nil {
+			used, err := triesUsed(c.Check)
+			if err != nil {
 				return err
 			}
 			if used >= pageMoveTries {
 				res.Stop = true
-				return discardf("%d page moves for %s were already discarded on this page; stop and record the page as stuck", used, c.Check)
+				return discardf("%d page moves for %s were already discarded on this page; stop working this check", used, c.Check)
 			}
 		}
 
@@ -434,6 +470,10 @@ func (pg *PG) ApplyChange(ctx context.Context, c Change) (ChangeResult, error) {
 			better = true
 		} else if countCheck(after.Findings, c.Check, c.CheckKey) < countCheck(before.Findings, c.Check, c.CheckKey) {
 			better = true
+		} else if cutChecks[c.Check] && len(after.Input.Statements) < len(before.Input.Statements) {
+			// A page over a cap by two comes down one statement at a time:
+			// a smaller page is progress while the cap still fails.
+			better = true
 		}
 		if !better {
 			return discardf("check %s still fails%s and nothing else improved", c.Check, onKey(c.CheckKey))
@@ -500,9 +540,9 @@ func recordSteps(ctx context.Context, q execer, changeID int64, c Change, kept b
 			key = k
 		}
 		if _, err := q.Exec(ctx, `
-			INSERT INTO page_steps (change_id, playbook_id, statement_key, kind, check_code, kept, why, made_by)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-			changeID, c.PlaybookID, key, m.Kind, c.Check, kept, strings.TrimSpace(why), c.By); err != nil {
+			INSERT INTO page_steps (change_id, playbook_id, statement_key, kind, check_code, kept, why, made_by, role)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+			changeID, c.PlaybookID, key, m.Kind, c.Check, kept, strings.TrimSpace(why), c.By, c.Role); err != nil {
 			return fmt.Errorf("record the change: %w", err)
 		}
 	}
@@ -543,6 +583,12 @@ func statementMove(m Move, cur IngestStatementParams) (IngestStatementParams, er
 	case MoveClaim:
 		if strings.TrimSpace(m.Statement.BodyMD) == "" || len(m.Statement.Sources) == 0 {
 			return next, errors.New("a claim move carries a body and a citation")
+		}
+		// A new source backs the statement as it is written. Words changed
+		// to fit what a source says are a new claim, and that is a
+		// person's call (D12).
+		if len(m.Followers) == 0 && collapseWS(m.Statement.BodyMD) != collapseWS(cur.BodyMD) {
+			return next, errors.New("a claim move keeps the statement's words and brings the source that backs them; if no source backs the words as written, leave the statement and say so when the page is recorded as stuck")
 		}
 		next = m.Statement
 	}
@@ -737,6 +783,15 @@ func openTodoKeys(ctx context.Context, q rowQuerier, playbookID int64) (map[stri
 		out[k] = true
 	}
 	return out, rows.Err()
+}
+
+func cutCheckList() string {
+	codes := make([]string, 0, len(cutChecks))
+	for c := range cutChecks {
+		codes = append(codes, c)
+	}
+	slices.Sort(codes)
+	return strings.Join(codes, ", ")
 }
 
 func normKey(k string) string { return strings.ToLower(strings.TrimSpace(k)) }

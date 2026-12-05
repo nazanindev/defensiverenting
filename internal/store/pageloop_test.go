@@ -184,11 +184,25 @@ func TestPageLoop_quoteFixCannotBringANewSource(t *testing.T) {
 	}
 }
 
+// overSize sets the page's topic to two statements, so the three-statement
+// page fails over-statements.
+func overSize(t *testing.T, pg *store.PG, page int64) {
+	t.Helper()
+	if _, err := pg.Pool().Exec(context.Background(), `
+		UPDATE topics SET max_statements = 2, max_words = 600 WHERE id = (SELECT topic_id FROM playbooks WHERE id = $1)`, page); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func pageMove(page int64, role, check string, m store.Move) store.Change {
+	return store.Change{PlaybookID: page, Check: check, By: store.ActorPageLoop, Session: "test-run", Role: role, Moves: []store.Move{m}}
+}
+
 func TestPageLoop_removeIsAPageMoveAndTwoTriesStop(t *testing.T) {
 	pg, page, keys, _ := loopPage(t)
 	ctx := context.Background()
-	bad := store.Change{PlaybookID: page, Check: "voice", CheckKey: keys[1], By: store.ActorPageLoop, Session: "test-run", Role: store.RoleResearch,
-		Moves: []store.Move{{Kind: store.MoveOrder, Order: []string{keys[0]}}}}
+	overSize(t, pg, page)
+	bad := pageMove(page, store.RoleResearch, "over-statements", store.Move{Kind: store.MoveOrder, Order: []string{keys[0]}})
 	for i := 0; i < 2; i++ {
 		res, err := pg.ApplyChange(ctx, bad)
 		if err != nil {
@@ -198,8 +212,7 @@ func TestPageLoop_removeIsAPageMoveAndTwoTriesStop(t *testing.T) {
 			t.Fatalf("try %d: kept=%v stop=%v", i+1, res.Kept, res.Stop)
 		}
 	}
-	remove := store.Change{PlaybookID: page, Check: "voice", CheckKey: keys[1], By: store.ActorPageLoop, Session: "test-run", Role: store.RoleResearch,
-		Moves: []store.Move{{Kind: store.MoveRemove, Key: keys[1]}}}
+	remove := pageMove(page, store.RoleResearch, "over-statements", store.Move{Kind: store.MoveRemove, Key: keys[1]})
 	res, err := pg.ApplyChange(ctx, remove)
 	if err != nil {
 		t.Fatal(err)
@@ -220,6 +233,71 @@ func TestPageLoop_removeIsAPageMoveAndTwoTriesStop(t *testing.T) {
 	}
 	if got := bodies(t, pg, page); len(got) != 2 || got[0] != loopLocked || got[1] != loopNoFrom {
 		t.Errorf("page after remove = %q", got)
+	}
+}
+
+func TestPageLoop_eachJobHasItsOwnTries(t *testing.T) {
+	pg, page, keys, _ := loopPage(t)
+	ctx := context.Background()
+	overSize(t, pg, page)
+	bad := pageMove(page, store.RoleFixer, "over-statements", store.Move{Kind: store.MoveOrder, Order: []string{keys[0]}})
+	for i := 0; i < 2; i++ {
+		if _, err := pg.ApplyChange(ctx, bad); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// With the fixer's tries at the cut used, the cap no longer holds back
+	// a statement fix.
+	fix := words(page, "voice", keys[1], "The landlord must send your deposit back within 30 days after you move out.")
+	fix.Role = store.RoleFixer
+	if res, err := pg.ApplyChange(ctx, fix); err != nil || !res.Kept {
+		t.Fatalf("statement fix after the cut's tries were used: kept=%v why=%q err=%v", res.Kept, res.Why, err)
+	}
+	remove := store.Move{Kind: store.MoveRemove, Key: keys[2]}
+	if res, err := pg.ApplyChange(ctx, pageMove(page, store.RoleFixer, "over-statements", remove)); err != nil || res.Kept || !res.Stop {
+		t.Fatalf("the fixer's third page move: kept=%v stop=%v err=%v", res.Kept, res.Stop, err)
+	}
+	if res, err := pg.ApplyChange(ctx, pageMove(page, store.RoleResearch, "over-statements", remove)); err != nil || !res.Kept {
+		t.Fatalf("the research agent's first try: kept=%v why=%q err=%v", res.Kept, res.Why, err)
+	}
+}
+
+func TestPageLoop_aStatementLeavesOnlyToMeetACap(t *testing.T) {
+	pg, page, keys, cite := loopPage(t)
+	ctx := context.Background()
+	// Removing the failing statement would clear its check. It is refused.
+	gone := pageMove(page, store.RoleResearch, "voice", store.Move{Kind: store.MoveRemove, Key: keys[1]})
+	gone.CheckKey = keys[1]
+	if _, err := pg.ApplyChange(ctx, gone); err == nil || !strings.Contains(err.Error(), "under a cap") {
+		t.Fatalf("err = %v; a failing statement is not removed to clear its check", err)
+	}
+	// A new source backs the words as written. It does not bring new words.
+	claim := store.Change{PlaybookID: page, Check: "voice", CheckKey: keys[1], By: store.ActorPageLoop, Session: "test-run", Role: store.RoleResearch,
+		Moves: []store.Move{{Kind: store.MoveClaim, Key: keys[1], Statement: store.IngestStatementParams{BodyMD: "The landlord has 14 days.", Sources: []store.IngestCitationParams{cite}}}}}
+	res, err := pg.ApplyChange(ctx, claim)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Kept || !strings.Contains(res.Why, "keeps the statement's words") {
+		t.Fatalf("kept=%v why=%q; a claim move does not change the words", res.Kept, res.Why)
+	}
+
+	overSize(t, pg, page)
+	two := pageMove(page, store.RoleResearch, "over-statements", store.Move{Kind: store.MoveRemove, Key: keys[1]})
+	two.Moves = append(two.Moves, store.Move{Kind: store.MoveRemove, Key: keys[2]})
+	if _, err := pg.ApplyChange(ctx, two); err == nil || !strings.Contains(err.Error(), "one statement") {
+		t.Fatalf("err = %v; a change removes one statement", err)
+	}
+	if got := bodies(t, pg, page); len(got) != 3 {
+		t.Fatalf("page has %d statements; nothing was removed", len(got))
+	}
+	// Over the cap by two: the first cut is kept though the cap still fails.
+	if _, err := pg.Pool().Exec(ctx, `UPDATE topics SET max_statements = 1 WHERE id = (SELECT topic_id FROM playbooks WHERE id = $1)`, page); err != nil {
+		t.Fatal(err)
+	}
+	one := pageMove(page, store.RoleResearch, "over-statements", store.Move{Kind: store.MoveRemove, Key: keys[2]})
+	if res, err := pg.ApplyChange(ctx, one); err != nil || !res.Kept {
+		t.Fatalf("one cut of two: kept=%v why=%q err=%v", res.Kept, res.Why, err)
 	}
 }
 
@@ -496,10 +574,7 @@ func TestPageLoop_referenceNotesAndShapeProposals(t *testing.T) {
 func TestPageLoop_cutsComeBeforeStatementFixes(t *testing.T) {
 	pg, page, keys, _ := loopPage(t)
 	ctx := context.Background()
-	if _, err := pg.Pool().Exec(ctx, `
-		UPDATE topics SET max_statements = 2, max_words = 600 WHERE id = (SELECT topic_id FROM playbooks WHERE id = $1)`, page); err != nil {
-		t.Fatal(err)
-	}
+	overSize(t, pg, page)
 	res, err := pg.ApplyChange(ctx, words(page, "voice", keys[1], "The landlord must send your deposit back within 30 days after you move out."))
 	if err != nil {
 		t.Fatal(err)
@@ -555,7 +630,7 @@ func TestPageLoop_eachAgentHasOneJob(t *testing.T) {
 
 	// The fixer brings no new source and does not send a page to a person.
 	add := store.Change{PlaybookID: page, Check: "voice", CheckKey: keys[1], By: store.ActorPageLoop, Session: "test-run", Role: store.RoleFixer,
-		Moves: []store.Move{{Kind: store.MoveClaim, Key: keys[1], Statement: store.IngestStatementParams{BodyMD: "New claim.", Sources: []store.IngestCitationParams{cite}}}}}
+		Moves: []store.Move{{Kind: store.MoveClaim, Key: keys[1], Statement: store.IngestStatementParams{BodyMD: loopHard, Sources: []store.IngestCitationParams{cite}}}}}
 	if _, err := pg.ApplyChange(ctx, add); err == nil || !strings.Contains(err.Error(), "research agent") {
 		t.Fatalf("err = %v; a claim move is research", err)
 	}

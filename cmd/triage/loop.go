@@ -485,7 +485,18 @@ func loopChange(ctx context.Context, pg *store.PG, args []string) {
 			}
 		}
 	}
-	check := drafting.PrefetchedQuoteCheck(urls, fetchWorkers)
+	// Every quote is read against the live source from this machine. No
+	// agent's word stands in for the read (ADR-037 D12): a quote that is not
+	// found, or whose source cannot be read from here, is not tried.
+	live := drafting.NoOverride(drafting.PrefetchedQuoteCheck(urls, fetchWorkers))
+	var missed []string
+	check := func(ctx context.Context, n int, url, quote string) drafting.QuoteVerdict {
+		v := live(ctx, n, url, quote)
+		if !v.Verified {
+			missed = append(missed, url)
+		}
+		return v
+	}
 
 	kept, discarded := 0, 0
 	for n, cf := range changes {
@@ -508,6 +519,7 @@ func loopChange(ctx context.Context, pg *store.PG, args []string) {
 			if mf.Statement != nil {
 				ps = *mf.Statement
 			}
+			missed = nil
 			if m.Statement, err = resolve(ps); err != nil {
 				bad = fmt.Errorf("move %d: %w", i+1, err)
 				break
@@ -519,6 +531,12 @@ func loopChange(ctx context.Context, pg *store.PG, args []string) {
 					break
 				}
 				m.Followers = append(m.Followers, fs)
+			}
+			// A merge carries quotes that were read when they were stored.
+			// A move that brings a quote has it read now.
+			if bad == nil && len(missed) > 0 && (m.Kind == store.MoveQuote || m.Kind == store.MoveClaim || m.Kind == store.MoveAdd) {
+				bad = fmt.Errorf("move %d: a quote was not found in the live source, or the source could not be read from here (%s); the quote is stored word for word from a source this command can read", i+1, strings.Join(slices.Compact(missed), ", "))
+				break
 			}
 			c.Moves = append(c.Moves, m)
 		}

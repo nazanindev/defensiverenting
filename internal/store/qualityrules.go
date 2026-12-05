@@ -117,6 +117,25 @@ func ClaimKindOf(body string) string {
 	}
 }
 
+// sharedStatement reports one of the statements every state page carries in
+// the same words (debt collectors, pay taken after a judgment): its only
+// source is the CFPB. Its words and its source are fixed for the topic, so
+// the source check does not hold it against a page. The caps leave these
+// statements out by the same test.
+func sharedStatement(cs []QualityCitation) bool {
+	shared := false
+	for _, c := range cs {
+		switch {
+		case c.SourceKind == "editorial":
+		case strings.HasPrefix(c.URL, "https://www.consumerfinance.gov/"):
+			shared = true
+		default:
+			return false
+		}
+	}
+	return shared
+}
+
 // tierNeeded is the weakest tier that carries each kind of claim.
 func tierNeeded(claim string) int {
 	switch claim {
@@ -195,7 +214,7 @@ func PageQualityChecks(in QualityInput) []QualityCheck {
 		for _, c := range s.Citations {
 			best = min(best, SourceTier(c.SourceKind))
 		}
-		if need := tierNeeded(claim); best > need {
+		if need := tierNeeded(claim); best > need && !sharedStatement(s.Citations) {
 			switch {
 			case claim == ClaimLegalRule && best == noTier:
 				add(n, "below-tier", SeverityRed, fmt.Sprintf("statement %d states a legal rule with no citation", n))

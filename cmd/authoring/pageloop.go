@@ -25,7 +25,7 @@ type topicsView struct {
 	Places int
 }
 
-// boardCache holds the topics table for a minute. Drawing it judges every
+// boardCache holds the topics table for ten minutes. Drawing it judges every
 // page of every topic, and the table is opened far more often than a page
 // changes. Any decision made on these screens clears it.
 type boardCache struct {
@@ -34,7 +34,7 @@ type boardCache struct {
 	board []store.TopicCount
 }
 
-const boardTTL = time.Minute
+const boardTTL = 10 * time.Minute
 
 func (c *boardCache) clear() {
 	c.mu.Lock()
@@ -260,16 +260,9 @@ func (s *srv) loopPage(w http.ResponseWriter, r *http.Request) {
 	}
 	v := pageView{Actor: actor(r), Page: pw, Msg: r.FormValue("msg")}
 
-	pages, err := s.pg.TopicPages(ctx, pw.Topic.Slug)
-	if err != nil {
+	if v.Row, err = s.pg.TopicPageOf(ctx, id); err != nil {
 		s.serverError(w, err)
 		return
-	}
-	for _, p := range pages {
-		if p.PageID == id || p.LiveID == id {
-			v.Row = p
-			break
-		}
 	}
 	// A live page with a draft beside it is read on the draft's screen.
 	if v.Row.PageID != 0 && v.Row.PageID != id {

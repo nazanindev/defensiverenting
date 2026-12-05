@@ -143,6 +143,17 @@ func SourceKindOrDefault(k string) string {
 	return "gov_guidance"
 }
 
+// NoOverride is check with the proposer's word taken away: a quote this
+// machine cannot read is not verified, whoever says they read it. The page
+// loop uses it, since no person stands between its agents and the page.
+func NoOverride(check QuoteCheck) QuoteCheck {
+	return func(ctx context.Context, stmtNo int, url, quote string) QuoteVerdict {
+		v := check(ctx, stmtNo, url, quote)
+		v.Overridable = false
+		return v
+	}
+}
+
 // LiveQuoteCheck is a QuoteCheck that fetches each source once per run
 // through the same tiers the authoring form uses (direct, then a headless
 // render; never an archive snapshot) and matches the quote verbatim.
@@ -229,13 +240,18 @@ func cachedFetchExtract(url string) (Receipt, error) {
 	path := filepath.Join(dir, hex.EncodeToString(sum[:])+".json")
 	if raw, err := os.ReadFile(path); err == nil { // #nosec G304 -- name is a hash under our cache dir
 		var c cachedFetch
-		if json.Unmarshal(raw, &c) == nil && time.Since(c.At) < liveFetchTTL {
+		if json.Unmarshal(raw, &c) == nil && time.Since(c.At) < liveFetchTTL && c.Receipt.Readable() {
 			return c.Receipt, nil
 		}
 	}
 	rc, err := FetchExtract(url)
 	if err != nil {
 		return rc, err
+	}
+	// A page that came back with nothing to read is not kept either: the
+	// next check tries the source again.
+	if !rc.Readable() {
+		return rc, nil
 	}
 	if raw, err := json.Marshal(cachedFetch{At: time.Now(), Receipt: rc}); err == nil {
 		if os.MkdirAll(dir, 0o700) == nil {

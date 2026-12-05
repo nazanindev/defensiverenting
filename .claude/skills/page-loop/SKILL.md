@@ -65,10 +65,13 @@ A page goes to a person as stuck only after the research agent has tried it.
   - `words`: the body. Citations and tags are kept for you.
   - `quote`: quotes and locators from the same sources. Every quote is fetched live and must be verbatim.
   - `label`: `concept` and `stage`.
-  - `claim`: body and citations. Use it when the source changes. It shows as a changed claim to the reviewer.
+  - `claim`: new citations under the same words. Use it when the source changes. It shows as a changed claim to the reviewer.
   - `merge`: the merged statement keeps every citation of both.
-- A page over a cap by two needs both cuts in one change. One cut alone still fails the cap and is discarded.
-- Two discarded page moves for one check on one page and the command says STOP. Record the page as stuck.
+- **A statement leaves only to meet a cap.** A `remove` names `over-statements`, `over-words` or `over-extras` (or does a to-do), one statement per change. A statement that fails a check is fixed, never removed to clear it. A page over a cap by two comes down in two changes; each cut is kept while the page gets smaller.
+- If the statement you cut carries a tip, move the tip in the same change (`untip`, then `tip`).
+- **A `claim` move keeps the words.** It brings the source that backs the statement as written. Words changed to fit a source are a person's call: leave the statement and say so in the stuck reason.
+- **No quote on an agent's word.** The command reads every new quote from the live source itself. A quote it cannot find or cannot read is not tried.
+- Two discarded page moves for one check on one page and the command says STOP. The fixer and the research agent each have their own two. Once the tries at a cut are used, statement fixes are open again.
 - A to-do is a change with `"check": "todo"` and `resolves` (statement to-dos) or `resolves_page_todos` (page to-dos) listing the ids it does.
 - A new answer needs research. Follow the `citation-research` skill. The quote is stored verbatim from the live source.
 - Every body follows the `editorial-voice` skill. The voice lint is one of the checks.
@@ -80,8 +83,8 @@ A page goes to a person as stuck only after the research agent has tried it.
   {"page": 155, "check": "voice", "key": "<statement-key>", "why": "plain words",
    "moves": [{"kind": "words", "key": "<statement-key>", "body": "The landlord must send your deposit back within 30 days after you move out."}]},
 
-  {"page": 155, "check": "over-statements", "why": "two repeats of the 30 day rule",
-   "moves": [{"kind": "remove", "key": "<key-a>"}, {"kind": "remove", "key": "<key-b>"}]},
+  {"page": 155, "check": "over-statements", "why": "repeats the 30 day rule",
+   "moves": [{"kind": "remove", "key": "<key-a>"}]},
 
   {"page": 155, "check": "gap", "why": "answers the interest question",
    "moves": [{"kind": "add", "after": "<key>", "statement": {

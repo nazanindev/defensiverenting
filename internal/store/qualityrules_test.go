@@ -160,3 +160,25 @@ func TestPageQualityChecksOrder(t *testing.T) {
 		}
 	}
 }
+
+// The statements every state page shares cite only the CFPB, in words fixed
+// for the topic. The source check does not hold them against a page.
+func TestPageQualityChecks_sharedStatementIsNotHeldToTheSourceTier(t *testing.T) {
+	body := "Your landlord can take money from your pay only after winning in court. The court must issue a judgment."
+	cfpb := store.QualityCitation{SourceKind: "gov_guidance", URL: "https://www.consumerfinance.gov/ask-cfpb/x/", Locator: "x", Quote: "q", Checked: true}
+	other := store.QualityCitation{SourceKind: "gov_guidance", URL: "https://example.gov/x", Locator: "x", Quote: "q", Checked: true}
+	has := func(c store.QualityCitation) bool {
+		for _, f := range store.PageQualityChecks(store.QualityInput{Language: "en", Statements: []store.QualityStatement{{Body: body, Citations: []store.QualityCitation{c}}}}) {
+			if f.Code == "below-tier" {
+				return true
+			}
+		}
+		return false
+	}
+	if has(cfpb) {
+		t.Error("the shared statement failed below-tier")
+	}
+	if !has(other) {
+		t.Error("a legal rule on other guidance alone passed below-tier")
+	}
+}

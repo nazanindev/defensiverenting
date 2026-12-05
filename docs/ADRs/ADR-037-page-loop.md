@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Accepted 2026-12-03. Built so far, on a branch: page states (D5), the keep-or-discard change with the lock (D2 to D4), to-dos and notes (D7), the claim and the step record (D10), the three screens (D6), shape proposals (D10), the `triage loop` commands and the `page-loop` skill, the rules of a run (D12). Not built: the reviewer's moves on the page screen (D8), computed format parts (D9). Not yet run on a topic. |
+| Status | Accepted 2026-12-03. Built so far, on a branch: page states (D5), the keep-or-discard change with the lock (D2 to D4), to-dos and notes (D7), the claim and the step record (D10), the three screens (D6), shape proposals (D10), the `triage loop` commands and the `page-loop` skill, the rules of a run (D12). Not built: the reviewer's moves on the page screen (D8), computed format parts (D9). First pilot run on breaking a lease 2026-12-04: all three pages stuck, and the rules it showed were missing were added to D12 on 2026-12-05. |
 | Date | 2026-12-03 |
 | Amends | ADR-014 and ADR-021 (a change no longer waits in a queue for a person), ADR-024 (the queue page and its ranking go away), ADR-025 (page moves are steps of the loop), ADR-035 (D4 pilot places are fixed, D5 bulk edits no longer go through proposals), ADR-036 (D4: some tip placements are computed, not stored), ADR-016 (same) |
 | Mock | https://claude.ai/artifact/NQ3W1j8wbRLMMiH71PbDDM (private; sample numbers) |
@@ -113,11 +113,17 @@ A rule an agent could skip is enforced by the command, not written in the skill.
 | A new source is research | The fixer's `claim` and `add` moves are refused. |
 | Research before a person | Only the research agent records a page as stuck. |
 | The reader is not the writer | A page the loop works is stamped only with its reader's token, and only once nothing on it fails. |
+| A statement leaves only to meet a cap | A removal names a size check that fails, or a to-do, and takes one statement. Removing a failing statement to clear its own check is refused. |
+| A new source backs the words as written | A `claim` move that changes the statement's words is discarded. A changed claim is a person's call. |
+| No quote on an agent's word | The loop reads every new quote from the live source itself. A source this machine cannot read is not a source for a change. |
+| Each job has its own tries | The two tries at a page move are counted per job. Once the tries at a cut are used, the cuts-first rule yields. |
 | The order and the models | The run is a script (`.claude/workflows/page-loop.js`): for each page a fixer on Sonnet, then a research agent if work is left, then a reader if nothing fails. The session does not choose. |
 
 `triage loop start` takes the pages and gives out the tokens. Its output is the script's input.
 
 The limit: every agent runs on the same laptop with the same database access. The tokens stop an agent that is careless or looking for a shortcut through the commands. They do not stop one that writes SQL. The agents are told not to, and the step record shows what each token did.
+
+What the first pilot showed (2026-12-04, breaking a lease). The count of failing checks rewards deleting: a failing statement removed is a failure gone. The research agent took the first source that passed the tier check, including cases about other kinds of lease, and changed one claim to fit its source. Six quotes went in on the agent's word because the quote check could not read a PDF. The four rules above come from that run. Two check changes come from it too: the shared CFPB statements are not held to the source tier, since their words and source are fixed for the topic, and the court papers tip may sit under the shared statement on being sued for a debt.
 
 ## The workflow
 

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -78,10 +79,60 @@ func (pg *PG) TopicPages(ctx context.Context, topicSlug string) ([]TopicPage, er
 	if err != nil {
 		return nil, err
 	}
-	out := make([]TopicPage, len(audit.Rows))
+	return pg.pagesOf(ctx, audit.Rows)
+}
+
+// TopicPageOf is one row of a topic's table: the page with this id, or the
+// draft that would replace it. It judges that one page only, so a page
+// screen does not wait on the rest of its topic.
+func (pg *PG) TopicPageOf(ctx context.Context, id int64) (TopicPage, error) {
+	var r AuditRow
+	var other int64
+	var otherStatus string
+	err := pg.pool.QueryRow(ctx, `
+		SELECT j.name, j.slug, j.kind, pb.status, COALESCE(o.id, 0), COALESCE(o.status, '')
+		FROM playbooks pb
+		JOIN jurisdictions j ON j.id = pb.jurisdiction_id
+		LEFT JOIN playbooks o ON o.topic_id = pb.topic_id AND o.jurisdiction_id = pb.jurisdiction_id
+		     AND o.language = pb.language AND o.id <> pb.id AND o.status IN ('draft', 'published')
+		WHERE pb.id = $1
+		ORDER BY (o.status = 'draft') DESC LIMIT 1`, id).Scan(&r.Place, &r.PlaceSlug, &r.PlaceKind, &r.Status, &other, &otherStatus)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return TopicPage{}, ErrNotFound
+	}
+	if err != nil {
+		return TopicPage{}, err
+	}
+	// The row is the draft when there is one, with the live page behind it.
+	r.PageID = id
+	switch {
+	case r.Status == "published" && otherStatus == "draft":
+		r.PageID, r.Status, r.LiveID = other, "draft", id
+	case r.Status == "draft" && otherStatus == "published":
+		r.LiveID = other
+	}
+	pa, err := pg.auditPage(ctx, pg.pool, r.PageID)
+	if err != nil {
+		return TopicPage{}, err
+	}
+	r.Statements = len(pa.Input.Statements)
+	for _, st := range pa.Input.Statements {
+		r.Words += len(strings.Fields(st.Body))
+	}
+	r.Gaps, r.Findings = pa.Input.Gaps(), pa.Findings
+	pages, err := pg.pagesOf(ctx, []AuditRow{r})
+	if err != nil {
+		return TopicPage{}, err
+	}
+	return pages[0], nil
+}
+
+// pagesOf turns audited rows into the rows of a topic's table.
+func (pg *PG) pagesOf(ctx context.Context, audited []AuditRow) ([]TopicPage, error) {
+	out := make([]TopicPage, len(audited))
 	var ids, lives, drafts []int64
 	at := map[int64]int{}
-	for i, r := range audit.Rows {
+	for i, r := range audited {
 		out[i].AuditRow = r
 		if r.PageID == 0 {
 			continue
@@ -317,13 +368,28 @@ func (pg *PG) TopicBoard(ctx context.Context) ([]TopicCount, error) {
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	out := make([]TopicCount, 0, len(topics))
-	for _, t := range topics {
-		pages, err := pg.TopicPages(ctx, t.slug)
-		if err != nil {
-			return nil, fmt.Errorf("topic %s: %w", t.slug, err)
-		}
-		out = append(out, CountTopic(t.slug, t.name, pages))
+	// Each topic is a full audit of its pages. Four run at a time.
+	out := make([]TopicCount, len(topics))
+	errs := make([]error, len(topics))
+	var wg sync.WaitGroup
+	gate := make(chan struct{}, 4)
+	for i, t := range topics {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			gate <- struct{}{}
+			defer func() { <-gate }()
+			pages, err := pg.TopicPages(ctx, t.slug)
+			if err != nil {
+				errs[i] = fmt.Errorf("topic %s: %w", t.slug, err)
+				return
+			}
+			out[i] = CountTopic(t.slug, t.name, pages)
+		}()
+	}
+	wg.Wait()
+	if err := errors.Join(errs...); err != nil {
+		return nil, err
 	}
 	return out, nil
 }

@@ -503,7 +503,10 @@ type tipRule struct {
 
 var tipRules = map[string]tipRule{
 	"answer-court-papers": {
-		concepts: []string{"answer-the-case", "eviction-court-process"},
+		// rent-debt-collection is the shared statement on being sued for a
+		// debt: on a topic with no eviction case it is the one statement
+		// that names court papers.
+		concepts: []string{"answer-the-case", "eviction-court-process", "rent-debt-collection"},
 		what:     "answering court papers or going to court",
 	},
 	"ask-for-a-receipt": {

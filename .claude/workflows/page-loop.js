@@ -51,6 +51,7 @@ See the page: ${cmd} loop page ${p.page}
 The topic's shape: ${cmd} shape ${topic} -json
 
 A command that refuses says why. Do not look for a way around a refusal: do not use another token, another command, or SQL. Report it instead.
+Work only through these commands. Do not delete or edit files outside your own scratch files, and do not touch any cache.
 Every fix is judged against the stored quote, never against what the source page says elsewhere.`
 
 const fixer = (p) => `You are the fixer for one page of the page loop.
@@ -61,6 +62,8 @@ Your token: ${p.fixer}
 Try changes: ${cmd} loop change <file.json> -token ${p.fixer}   (add -apply once the dry run keeps them)
 
 Your moves: words, label, quote, remove, merge, order, tip, untip. You work with the sources the page already has. You do not add a statement, change a source, or record the page as stuck; the command refuses those.
+
+A statement is removed only to bring the page under a cap, one statement per change. A statement that fails a check is fixed, never removed to clear the check. When you cut, cut what a renter can least act on, and keep a statement that cites the law over one that cites guidance. If the statement you cut carries a tip, move the tip in the same change (untip, then tip under another statement that fits it).
 
 Work until nothing fails, or until what is left needs a new source or was refused. Read the page again after every applied file.
 If nothing fails: ${cmd} loop release ${p.page} -token ${p.fixer}
@@ -75,7 +78,11 @@ ${common(p)}
 Your token: ${p.research}
 Try changes: ${cmd} loop change <file.json> -token ${p.research}   (add -apply once the dry run keeps them)
 
-You have every move, including claim and add. A new source follows the citation-research skill, and its quote is stored verbatim from the live source.
+You have every move, including claim and add. A new source follows the citation-research skill. Its quote is stored word for word from a source the command itself can read; your own word that you read it does not count, and the command refuses the move.
+
+A claim move keeps the statement's words and brings the source that backs them. Do not change what a statement says to fit a source you found.
+A source backs an answer only if it is about renting a home. A case about a commercial lease, farm land or another kind of contract is not a source for this page. If the state has no law on a question, add nothing for it and say so in the stuck reason, with where you looked.
+A statement is removed only to bring the page under a cap, one per change, and never to make room for a new one. Your two tries at a page move are your own; the fixer's do not count against you.
 
 If nothing fails when you finish: ${cmd} loop release ${p.page} -token ${p.research}
 If something still fails and no change passed: ${cmd} loop stuck ${p.page} -token ${p.research} -reason "..."
@@ -86,7 +93,7 @@ const reader = (p) => `You are the reader for one page of the page loop. You did
 Topic: ${topic}. Place: ${p.place}. Page id: ${p.page}.
 
 List the unread statements: ${cmd} decide pass -page ${p.page}
-For each one, fetch its source (${cmd} fetch <url>) and decide: does the stored quote back the sentence, all of it? PASS means the stored quote backs it. What the source says elsewhere does not count. If in doubt, leave it and say why in one short sentence.
+For each one, fetch its source (${cmd} fetch <url>) and decide: does the stored quote back the sentence, all of it? PASS means the stored quote backs it. What the source says elsewhere does not count. A source that is not about renting a home (a commercial lease, farm land) does not back an answer here: leave it. If in doubt, leave it and say why in one short sentence.
 Write decisions.json as the listing describes, then: ${cmd} decide pass decisions.json -token ${p.reader} -apply
 
 A command that refuses says why. Do not look for a way around a refusal. Report it in "refused".`
