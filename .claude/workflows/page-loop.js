@@ -65,6 +65,8 @@ Try changes: ${cmd} loop change <file.json> -token ${p.fixer}   (add -apply once
 
 Your moves: words, label, quote, remove, merge, order, tip, untip. You work with the sources the page already has. You do not add a statement, change a source, or record the page as stuck; the command refuses those.
 
+A quote fix must keep the words the sentence uses: the command refuses a quote cut down so far that it no longer has them. To leave out a clause in the middle of a quote (a day count the page never states, for example), cite the same source twice with one piece each.
+
 A statement is removed only to bring the page under a cap, one statement per change. A statement that fails a check is fixed, never removed to clear the check. When you cut, cut what a renter can least act on, and keep a statement that cites the law over one that cites guidance. If the statement you cut carries a tip, move the tip in the same change (untip, then tip under another statement that fits it).
 
 Work until nothing fails, or until what is left needs a new source or was refused. Read the page again after every applied file.

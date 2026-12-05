@@ -63,7 +63,7 @@ A page goes to a person as stuck only after the research agent has tried it.
 - A locked statement passes every check and has no to-do. `words`, `quote`, `label` and `claim` moves on it are refused. `remove`, `merge`, `order`, `add`, `tip` and `untip` may act on it.
 - Each kind may touch only its own part:
   - `words`: the body. Citations and tags are kept for you.
-  - `quote`: quotes and locators from the same sources. Every quote is fetched live and must be verbatim.
+  - `quote`: quotes and locators from the same sources. Every quote is fetched live and must be verbatim. The new quotes keep every word the sentence shares with the old ones; to drop a clause in the middle, cite the source twice with one piece each.
   - `label`: `concept` and `stage`.
   - `claim`: new citations under the same words. Use it when the source changes. It shows as a changed claim to the reviewer.
   - `merge`: the merged statement keeps every citation of both.

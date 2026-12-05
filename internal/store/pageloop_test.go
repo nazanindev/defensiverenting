@@ -3,6 +3,7 @@ package store_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -888,5 +889,23 @@ func TestPageLoop_secondSearchFindsLaw(t *testing.T) {
 	flags, err := pg.OpenPageFlags(ctx, page)
 	if err != nil || len(flags) != 1 || !strings.Contains(flags[0].Note, "Smith v. Jones") {
 		t.Fatalf("flags = %+v err=%v; what was found is a to-do on the page", flags, err)
+	}
+}
+
+// A quote cut down to pass a check must keep the words the sentence uses.
+func TestPageLoop_quoteFixKeepsTheWordsTheSentenceUses(t *testing.T) {
+	body := "The law gives your landlord 21 days after you move out to send a list of what was kept and return the rest. Your landlord can use your deposit for unpaid rent."
+	full := []store.IngestCitationParams{{SourceID: 1, Quote: "No later than 21 calendar days after the tenant has vacated the premises, but not earlier than 60 calendar days prior to the expiration of a fixed-term lease, the landlord shall furnish the tenant an itemized statement and shall return any remaining portion of the security. The compensation of a landlord for a tenant's default in the payment of rent."}}
+	narrow := []store.IngestCitationParams{{SourceID: 1, Quote: "No later than 21 calendar days after the tenant has vacated the premises"}}
+	if lost := store.QuoteWordsLost(body, full, narrow); !slices.Contains(lost, "return") || !slices.Contains(lost, "rent") {
+		t.Fatalf("lost = %v; the narrowed quote no longer has return or rent", lost)
+	}
+	// The clause in the middle is left out by citing the source twice.
+	pieces := []store.IngestCitationParams{
+		{SourceID: 1, Quote: "No later than 21 calendar days after the tenant has vacated the premises"},
+		{SourceID: 1, Quote: "the landlord shall furnish the tenant an itemized statement and shall return any remaining portion of the security. The compensation of a landlord for a tenant's default in the payment of rent."},
+	}
+	if lost := store.QuoteWordsLost(body, full, pieces); len(lost) != 0 {
+		t.Fatalf("lost = %v; two pieces keep every word", lost)
 	}
 }

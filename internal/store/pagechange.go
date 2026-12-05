@@ -595,6 +595,12 @@ func statementMove(m Move, cur IngestStatementParams) (IngestStatementParams, er
 		if sameCitations(cur.Sources, m.Statement.Sources) {
 			return next, errors.New("a quote fix changes a quote or a locator")
 		}
+		// A quote cut down to pass a check must still back the sentence
+		// (both pilots: a quote narrowed to its day count lost the words
+		// behind the rest of the sentence, and only the reader saw it).
+		if lost := QuoteWordsLost(cur.BodyMD, cur.Sources, m.Statement.Sources); len(lost) > 0 {
+			return next, fmt.Errorf("the new quotes drop words the sentence uses (%s): keep the part of the quote that backs them. To leave out a clause in the middle of a quote, cite the source twice with one piece each", strings.Join(lost, ", "))
+		}
 		next.Sources = m.Statement.Sources
 	case MoveLabel:
 		if m.Statement.ConceptSlug == cur.ConceptSlug && m.Statement.TopicRefSlug == cur.TopicRefSlug && m.Statement.Stage == "" {
@@ -694,6 +700,59 @@ func rewriteRefused(ctx context.Context, tx pgx.Tx, c Change, m Move, cur Ingest
 		return lead + fmt.Sprintf("the number %s in the new words is in none of the stored quotes", num), nil
 	}
 	return "", nil
+}
+
+var (
+	wordRe     = regexp.MustCompile(`[a-z]+`)
+	plainWords = map[string]bool{
+		"that": true, "this": true, "with": true, "your": true, "from": true, "have": true, "will": true, "they": true,
+		"them": true, "their": true, "does": true, "than": true, "only": true, "what": true, "when": true, "which": true,
+		"after": true, "before": true, "must": true, "shall": true, "been": true, "were": true, "also": true, "into": true,
+		"other": true, "such": true, "more": true, "some": true, "each": true, "about": true, "under": true, "there": true,
+	}
+)
+
+// sentenceWords is the content words of a text, crudely stemmed: lower
+// case, four letters or more, a plural or verb ending dropped.
+func sentenceWords(text string) map[string]bool {
+	out := map[string]bool{}
+	for _, w := range wordRe.FindAllString(strings.ToLower(text), -1) {
+		if len(w) < 4 || plainWords[w] {
+			continue
+		}
+		for _, end := range []string{"ing", "ed", "es", "s"} {
+			if len(w)-len(end) >= 4 && strings.HasSuffix(w, end) {
+				w = strings.TrimSuffix(w, end)
+				break
+			}
+		}
+		out[w] = true
+	}
+	return out
+}
+
+// QuoteWordsLost returns the words a statement shares with its old quotes
+// that none of its new quotes has. It is a word-level floor under the
+// reader, not a judgement of meaning: the reader still decides whether the
+// quote backs the sentence.
+func QuoteWordsLost(body string, before, after []IngestCitationParams) []string {
+	quoted := func(cs []IngestCitationParams) map[string]bool {
+		var all strings.Builder
+		for _, c := range cs {
+			all.WriteString(c.Quote)
+			all.WriteString(" ")
+		}
+		return sentenceWords(all.String())
+	}
+	had, has := quoted(before), quoted(after)
+	var lost []string
+	for w := range sentenceWords(body) {
+		if had[w] && !has[w] {
+			lost = append(lost, w)
+		}
+	}
+	slices.Sort(lost)
+	return lost
 }
 
 func followersOf(fs []IngestStatementParams, lang, stage string) []IngestStatementParams {
