@@ -238,6 +238,12 @@ func (pg *PG) ApplyChange(ctx context.Context, c Change) (ChangeResult, error) {
 			}
 		} else if countCheck(before.Findings, c.Check, c.CheckKey) == 0 {
 			return discardf("check %s does not fail here%s; read the page's failing checks again", c.Check, onKey(c.CheckKey))
+		} else if !slices.ContainsFunc(before.Findings, func(f AuditFinding) bool {
+			return f.Code == c.Check && (c.CheckKey == "" || f.Key == c.CheckKey) && counted(f)
+		}) {
+			// A hint is for a person to read. In the pilots the fixer cut a
+			// quote down to clear one, and broke what the quote backed.
+			return discardf("check %s is a hint here%s, not a failing check; a hint is left for a person", c.Check, onKey(c.CheckKey))
 		}
 
 		// A page move gets two tries per check and per job (D4): the research
