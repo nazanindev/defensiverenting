@@ -79,6 +79,7 @@ var uiStrings = map[string]map[string]string{
 	"editorial-rules":   {"en": "Our editorial rules", "es": "Nuestras reglas editoriales"},
 	"from":              {"en": "From", "es": "De"},
 	"sources-checked":   {"en": "Sources checked", "es": "Fuentes verificadas el"},
+	"person-read":       {"en": "A person read this section on %s. This state's code cannot be checked automatically.", "es": "Una persona leyó esta sección el %s. El código de este estado no se puede verificar automáticamente."},
 	"rule-depends":      {"en": "This rule depends on where you live.", "es": "Esta regla depende de dónde vive."},
 	"rule-everywhere":   {"en": "See the rule in every place we cover.", "es": "Vea la regla en cada lugar que cubrimos."},
 	"full-guides":       {"en": "We have full guides on this.", "es": "Tenemos guías completas sobre esto."},

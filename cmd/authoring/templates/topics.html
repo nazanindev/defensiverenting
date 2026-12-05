@@ -19,7 +19,7 @@
   <div class="scroll">
   <table class="counts">
     <thead>
-      <tr><th class="name">Topic</th><th>Law changed</th><th>Done</th><th>Ready</th><th>Being fixed</th><th>Stuck</th><th>Held</th></tr>
+      <tr><th class="name">Topic</th><th>Law changed</th><th>Done</th><th>Ready</th><th>Being fixed</th><th>Stuck</th><th>To confirm</th><th>Held</th></tr>
     </thead>
     <tbody>
       {{range .Topics}}
@@ -30,10 +30,11 @@
         <td>{{if .Ready}}<span class="pill good">{{.Ready}}</span>{{else}}0{{end}}</td>
         <td>{{.Fixing}}</td>
         <td>{{if .Stuck}}<span class="pill bad">{{.Stuck}}</span>{{else}}0{{end}}</td>
+        <td>{{if .Confirm}}<span class="pill ask">{{.Confirm}}</span>{{else}}0{{end}}</td>
         <td>{{.Held}}</td>
       </tr>
       {{else}}
-      <tr><td class="name" colspan="7">No topic has a page yet.</td></tr>
+      <tr><td class="name" colspan="8">No topic has a page yet.</td></tr>
       {{end}}
     </tbody>
   </table>
@@ -80,15 +81,17 @@
   table { border-collapse: collapse; width: 100%; }
   th { text-align: left; font-size: .75rem; font-weight: 500; color: #7a5c5c; padding: 0 12px 8px; border-bottom: 1px solid #e8dede; text-transform: uppercase; letter-spacing: .05em; white-space: nowrap; }
   td { text-align: left; font-size: .95rem; padding: 10px 12px; border-bottom: 1px solid #f0e4e4; vertical-align: top; line-height: 1.4; }
-  table.counts { min-width: 620px; max-width: 800px; }
+  table.counts { min-width: 700px; max-width: 880px; }
   table.counts th, table.counts td { text-align: right; font-variant-numeric: tabular-nums; color: #7a5c5c; }
   table.counts .name { text-align: left; padding-left: 0; color: #1e1215; }
   .pill { display: inline-block; min-width: 30px; text-align: center; color: #fff; font-weight: 600; border-radius: 999px; padding: 2px 9px; text-decoration: none; }
   .pill:hover { color: #fff; }
   .pill.good { background: #276749; }
   .pill.bad { background: #c53030; }
+  .pill.ask { background: #b7791f; }
   .badge { font-size: .75rem; font-weight: 600; border-radius: 8px; padding: 1px 7px; white-space: nowrap; }
   .badge.stuck { background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; }
+  .badge.confirm { background: #fefcbf; color: #744210; border: 1px solid #f6e05e; }
   .badge.held { background: #ece4e4; color: #4a3a3a; }
   .badge.ready { background: #d1fae5; color: #065f46; }
   .badge.fixing { background: #fef3c7; color: #92400e; }

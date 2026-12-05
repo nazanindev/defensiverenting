@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -24,7 +25,10 @@ import (
 type QuoteVerdict struct {
 	Verified    bool
 	Overridable bool
-	Receipt     store.CheckReceipt
+	// PersonRead says the source is a code only a person reads (ADR-038).
+	// The quote is stored unconfirmed and waits for that read.
+	PersonRead bool
+	Receipt    store.CheckReceipt
 }
 
 // QuoteCheck confirms one quote against its source. stmtNo is the
@@ -110,8 +114,20 @@ func ResolveStatement(ctx context.Context, pg SourceStore, check QuoteCheck, ps 
 		if discover.ReferenceOnly(u) {
 			return stmt, fmt.Errorf("citation %d (%s) is reference-only and can never become a source; reject this proposal or edit the page by hand", i+1, u)
 		}
+		kind := SourceKindOrDefault(c.Kind)
+		if store.PersonReadSource(u) {
+			// A code only a person reads (ADR-038) is cited at the state's
+			// public-access page, by section, with the words.
+			if !slices.Contains(personReadPages(), u) {
+				return stmt, fmt.Errorf("citation %d (%s): a LexisNexis address is cited only as the state's public-access code page (%s)", i+1, u, strings.Join(personReadPages(), ", "))
+			}
+			if strings.TrimSpace(c.Locator) == "" || strings.TrimSpace(c.Quote) == "" {
+				return stmt, fmt.Errorf("citation %d: a code citation names its section and carries the words to confirm", i+1)
+			}
+			kind = "statute"
+		}
 		src, err := pg.UpsertSource(ctx, store.UpsertSourceParams{
-			URL: u, Publisher: strings.TrimSpace(c.Publisher), Kind: SourceKindOrDefault(c.Kind), JurisdictionID: jurisdictionID,
+			URL: u, Publisher: strings.TrimSpace(c.Publisher), Kind: kind, JurisdictionID: jurisdictionID,
 		})
 		if err != nil {
 			return stmt, fmt.Errorf("citation %d: %w", i+1, err)
@@ -131,6 +147,15 @@ func ResolveStatement(ctx context.Context, pg SourceStore, check QuoteCheck, ps 
 		stmt.Sources = append(stmt.Sources, cite)
 	}
 	return stmt, nil
+}
+
+func personReadPages() []string {
+	out := make([]string, 0, len(store.PersonReadCodes))
+	for _, u := range store.PersonReadCodes {
+		out = append(out, u)
+	}
+	slices.Sort(out)
+	return out
 }
 
 // SourceKindOrDefault maps a proposed citation's kind onto the source
@@ -190,7 +215,7 @@ func PrefetchedQuoteCheck(urls []string, workers int) QuoteCheck {
 	}
 	seen := map[string]bool{}
 	for _, u := range urls {
-		if u == "" || u == "/editorial" || seen[u] {
+		if u == "" || u == "/editorial" || seen[u] || store.PersonReadSource(u) {
 			continue
 		}
 		seen[u] = true
@@ -199,6 +224,11 @@ func PrefetchedQuoteCheck(urls []string, workers int) QuoteCheck {
 	close(jobs)
 	wg.Wait()
 	return func(_ context.Context, _ int, url, quote string) QuoteVerdict {
+		// A code only a person reads: nothing is fetched and nobody's word
+		// stands in. The quote waits for that read.
+		if store.PersonReadSource(url) {
+			return QuoteVerdict{PersonRead: true}
+		}
 		g, ok := cache[url]
 		if !ok {
 			g.rc, g.err = cachedFetchExtract(url)

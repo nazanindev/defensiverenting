@@ -9,7 +9,7 @@ A lead is a statute section, or a recent session law, that the other reference c
 - Read the official text yourself (`bin/dumpsrc <url>` or `triage fetch`), from the legislature or the state's code publisher. The lead's link is usually that official page.
 - Never cite, quote, copy or name the other reference, in a statement, a note, a commit or a doc. Its wording, summaries, tables and selection are its own work under its data license. Section numbers and the law itself are public.
 - Every statement drafted from a lead follows `common-rules.md` like any other: a verbatim stored quote from the official source, plain words, one claim.
-- Links to lexisnexis.com are leads only. For a Lexis-only state, follow `no-free-code-states.md`.
+- Links to lexisnexis.com are never fetched. For a Lexis-only state, follow `no-free-code-states.md`: the code may be cited by section and a person confirms the words.
 
 ## Each lead ends one of three ways
 

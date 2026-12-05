@@ -54,6 +54,8 @@ The agent gets two tries at a page move. Then it stops and records why.
 
 A topic is done when every place is done or held.
 
+ADR-038 adds a sixth state, to confirm: the agent is done and code quotes wait for a person's read.
+
 ### D6. A person reviews pages, not statements
 
 - The dashboard is one number and a table of topics. Each row has six counts: law changed, done, ready, being fixed, stuck, held. Law changed, stuck and ready stand out. The rest are grey. There are no totals across topics.

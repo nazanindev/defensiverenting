@@ -13,6 +13,8 @@
   .state p { font-size: 1rem; line-height: 1.5; }
   .state .pill { font-size: .75rem; margin-right: 8px; }
   .state .pill.plain { background: #ece4e4; color: #4a3a3a; }
+  .wait { color: #b7791f; font-weight: 600; }
+  form.confirm { margin: 6px 0 4px; }
   .acts { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; margin-top: 14px; }
   .acts .grow { flex: 1 1 300px; }
   .acts input[type=text] { width: 100%; min-height: 44px; }
@@ -65,6 +67,8 @@
   <section class="state">
     {{if eq .Row.State "stuck"}}
       <p><span class="pill bad">stuck</span>{{.Row.Why}}</p>
+    {{else if eq .Row.State "confirm"}}
+      <p><span class="pill ask">to confirm</span>{{.Row.Why}}</p>
     {{else if eq .Row.State "held"}}
       <p><span class="pill plain">held</span>{{.Row.Why}}{{if .Row.LookAgain}} Until {{date .Row.LookAgain}}.{{end}}</p>
     {{else if eq .Row.State "ready"}}
@@ -139,7 +143,13 @@
 {{define "loop-stmt"}}
 {{with .S}}
 <p class="stmt">{{.Body}}</p>
-<p class="src">{{if .Question}}{{.Question}} · {{end}}{{range $i, $c := .Sources}}{{if $i}}; {{end}}{{if $c.URL}}<a href="{{$c.URL}}" target="_blank" rel="noopener">{{if $c.Publisher}}{{$c.Publisher}}{{else}}source{{end}}</a>{{else}}{{$c.Publisher}}{{end}}{{if $c.Locator}} {{$c.Locator}}{{end}}{{if $c.Quote}}: "{{$c.Quote}}"{{end}}{{end}}</p>
+<p class="src">{{if .Question}}{{.Question}} · {{end}}{{range $i, $c := .Sources}}{{if $i}}; {{end}}{{if $c.URL}}<a href="{{$c.URL}}" target="_blank" rel="noopener">{{if $c.Publisher}}{{$c.Publisher}}{{else}}source{{end}}</a>{{else}}{{$c.Publisher}}{{end}}{{if $c.Locator}} {{$c.Locator}}{{end}}{{if $c.Quote}}: "{{$c.Quote}}"{{end}}{{if $c.Waiting}} <b class="wait">not read yet</b>{{else if $c.ReadAt}} <span class="muted">read by {{$c.ReadBy}}, {{date $c.ReadAt}}</span>{{end}}{{end}}</p>
+{{if and .Confirm $.Tools}}
+<form method="post" action="/page/{{$.Page}}/confirm" class="confirm">
+  <input type="hidden" name="key" value="{{.Key}}">
+  <button class="btn go small">Confirm</button>
+</form>
+{{end}}
 {{range .Fails}}<p class="box fail">{{.}}</p>{{end}}
 {{range .Tips}}<p class="box {{if eq .Kind "tip"}}tip{{else}}warn{{end}}"><b>{{if eq .Kind "tip"}}Tip{{else}}Warning{{end}}</b> · {{if .Lead}}{{.Lead}} {{end}}{{.BodyMD}}</p>{{end}}
 {{range .Todos}}<p class="box todo"><b>To do</b> · {{.Note}} <span class="muted">· {{.By}}</span></p>{{end}}

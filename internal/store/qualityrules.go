@@ -242,7 +242,11 @@ func PageQualityChecks(in QualityInput) []QualityCheck {
 			if c.SourceKind == "statute" && !looksLikeSection(c.Locator) {
 				signals["no-locator"] = fmt.Sprintf("statement %d cites a statute without naming the section", n)
 			}
-			if c.SourceKind != "editorial" && (strings.TrimSpace(c.Quote) == "" || !c.Checked) {
+			// A quote on a code only a person reads is the gate's to-confirm
+			// finding, not an unchecked quote.
+			quoted := strings.TrimSpace(c.Quote) != ""
+			waits := quoted && PersonReadSource(c.URL)
+			if c.SourceKind != "editorial" && (!quoted || !c.Checked) && !waits {
 				signals["unchecked"] = fmt.Sprintf("statement %d has a quote nobody has checked at the source", n)
 			}
 		}

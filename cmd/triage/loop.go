@@ -109,7 +109,7 @@ func loopTopic(ctx context.Context, pg *store.PG, args []string) {
 	fs := flag.NewFlagSet("loop", flag.ExitOnError)
 	pilot := fs.Bool("pilot", false, "only the three pilot states")
 	place := fs.String("place", "", "only these places, comma separated slugs")
-	state := fs.String("state", "", "only pages in this state: done, ready, fixing, stuck, held, none")
+	state := fs.String("state", "", "only pages in this state: done, ready, fixing, stuck, confirm, held, none")
 	asJSON := fs.Bool("json", false, "print JSON")
 	if err := fs.Parse(args[1:]); err != nil {
 		fatal(err)
@@ -149,8 +149,8 @@ func loopTopic(ctx context.Context, pg *store.PG, args []string) {
 		return
 	}
 	c := store.CountTopic(topic, topic, pages)
-	fmt.Printf("%s: %d of %d done · %d ready · %d being fixed · %d stuck · %d held · %d law changed\n",
-		topic, c.Done, c.Places, c.Ready, c.Fixing, c.Stuck, c.Held, c.LawChanged)
+	fmt.Printf("%s: %d of %d done · %d ready · %d being fixed · %d stuck · %d to confirm · %d held · %d law changed\n",
+		topic, c.Done, c.Places, c.Ready, c.Fixing, c.Stuck, c.Confirm, c.Held, c.LawChanged)
 	passed, err := pg.PilotOf(ctx, topic)
 	if err != nil {
 		fatal(err)
@@ -224,7 +224,13 @@ type loopPageOut struct {
 }
 
 func finding(f store.AuditFinding) loopFinding {
-	return loopFinding{Check: f.Code, Group: f.Group, Part: f.Part, Detail: f.Detail, Hint: f.Hint}
+	out := loopFinding{Check: f.Code, Group: f.Group, Part: f.Part, Detail: f.Detail, Hint: f.Hint}
+	// A code quote waiting for a person's read (ADR-038) is not the
+	// agent's to fix: it is shown as a hint.
+	if f.Code == "to-confirm" {
+		out.Hint = true
+	}
+	return out
 }
 
 func loopPage(ctx context.Context, pg *store.PG, args []string) {
@@ -500,7 +506,9 @@ func loopChange(ctx context.Context, pg *store.PG, args []string) {
 	var missed []string
 	check := func(ctx context.Context, n int, url, quote string) drafting.QuoteVerdict {
 		v := live(ctx, n, url, quote)
-		if !v.Verified {
+		// A code only a person reads is stored unconfirmed and waits for
+		// that read (ADR-038). Every other quote is read now.
+		if !v.Verified && !v.PersonRead {
 			missed = append(missed, url)
 		}
 		return v
@@ -516,6 +524,12 @@ func loopChange(ctx context.Context, pg *store.PG, args []string) {
 			fatal(fmt.Errorf("change %d: page %d: %w", n+1, cf.Page, err))
 		}
 		resolve := func(ps store.ProposedStatement) (store.IngestStatementParams, error) {
+			// The code page of another state is not this page's law.
+			for _, pc := range ps.Citations {
+				if u := strings.TrimSpace(pc.URL); store.PersonReadSource(u) && u != store.PersonReadCode(statePlace(pb.Jurisdiction)) {
+					return store.IngestStatementParams{}, fmt.Errorf("%s is not the code page of %s; only Arkansas, Georgia, Mississippi and Tennessee pages cite their code this way", u, pb.Jurisdiction.Name)
+				}
+			}
 			return drafting.ResolveStatement(ctx, pg, check, ps, ps.BodyMD, editorial.ID, &pb.Jurisdiction.ID, 0, store.ActorPageLoop, store.ActorPageLoop)
 		}
 		c := store.Change{PlaybookID: cf.Page, Check: cf.Check, CheckKey: cf.Key, Resolves: cf.Resolves, ResolvesFlags: cf.ResolvesFlags,
@@ -578,6 +592,15 @@ func loopChange(ctx context.Context, pg *store.PG, args []string) {
 	} else {
 		fmt.Printf("%d changes; %d would be kept; %d would be discarded; nothing written (add -apply)\n", len(changes), kept, discarded)
 	}
+}
+
+// statePlace is the slug of the state a page's place is in: the place
+// itself for a state, its parent for a city.
+func statePlace(j store.Jurisdiction) string {
+	if j.Kind == "city" {
+		return j.ParentSlug
+	}
+	return j.Slug
 }
 
 // agentFor reads a token and holds it to its page.

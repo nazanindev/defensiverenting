@@ -22,7 +22,7 @@
 {{define "source-list"}}
 {{if .Lines}}<div class="sources"><span class="sources-lead">{{.Lead}}:</span>
 <ol class="sources-list">
-{{range .Lines}}<li><a href="{{.URL}}" data-out="{{.SourceID}}"{{if .External}} target="_blank" rel="noopener noreferrer"{{end}}>{{.Text}}</a>{{if .Kind}}. {{.Kind}}{{end}}.</li>
+{{range .Lines}}<li><a href="{{.URL}}" data-out="{{.SourceID}}"{{if .External}} target="_blank" rel="noopener noreferrer"{{end}}>{{.Text}}</a>{{if .Kind}}. {{.Kind}}{{end}}.{{with .Note}} <span class="source-note">{{.}}</span>{{end}}</li>
 {{end}}</ol></div>{{end}}
 {{end}}
 

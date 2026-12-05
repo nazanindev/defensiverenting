@@ -677,7 +677,9 @@ func mergeDrops(m Move, a, b IngestStatementParams) string {
 // not unlock a statement: the fix for it is a read, not an edit.
 const unreviewedCode = "unreviewed-statement"
 
-func counted(f AuditFinding) bool { return !f.Hint && f.Code != unreviewedCode }
+func counted(f AuditFinding) bool {
+	return !f.Hint && f.Code != unreviewedCode && f.Code != toConfirmCode
+}
 
 func countFails(fs []AuditFinding) int {
 	n := 0
@@ -742,7 +744,7 @@ func unlockedKeys(pa pageAudit, todos map[string]bool) map[string]bool {
 		out[k] = true
 	}
 	for _, f := range pa.Findings {
-		if f.Code == unreviewedCode {
+		if f.Code == unreviewedCode || f.Code == toConfirmCode {
 			continue
 		}
 		if f.Key != "" {

@@ -125,6 +125,9 @@ type SourceLine struct {
 	Kind string
 	// External is false for the editorial page, which opens in the same tab.
 	External bool
+	// Note follows the line for a state code only a person can read: who
+	// read it and when, and that nothing checks it automatically.
+	Note string
 }
 
 // SourceList is the "Source:" or "Sources:" block under a statement.
@@ -142,13 +145,17 @@ func SourceLineFor(lang string, c CitationChip) SourceLine {
 	if c.Locator != "" {
 		text = c.Locator + ", " + c.Label
 	}
-	return SourceLine{
+	line := SourceLine{
 		SourceID: c.SourceID,
 		URL:      c.URL,
 		Text:     text,
 		Kind:     SourceKindWords(lang, c.SourceKind),
 		External: true,
 	}
+	if c.ReadAt != nil {
+		line.Note = UIStringf(lang, "person-read", UIDate(lang, *c.ReadAt))
+	}
+	return line
 }
 
 // SourceFrom is the "From our editorial rules." tail on a tip or page note.
@@ -679,6 +686,9 @@ type CitationChip struct {
 	Label      string
 	Locator    string
 	SourceKind string // statute|regulation|gov_guidance|nonprofit|editorial|court_ruling
+	// ReadAt is set for a state code only a person can read (ADR-038): when
+	// a person last read the section and confirmed the words.
+	ReadAt *time.Time
 }
 
 // OrgGroup is a run of consecutive directory statements that all cite the same

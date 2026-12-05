@@ -1178,13 +1178,19 @@ func citationChips(citations []store.CitationWithSource) []tmpl.CitationChip {
 			continue
 		}
 		seen[c.SourceURL] = true
-		chips = append(chips, tmpl.CitationChip{
+		chip := tmpl.CitationChip{
 			SourceID:   c.SourceID,
 			URL:        c.SourceURL + anchorFragment(c.Locator),
 			Label:      c.Publisher,
 			Locator:    c.Locator,
 			SourceKind: c.SourceKind,
-		})
+		}
+		// A state code only a person can read links to the state's code
+		// page, which has no address for one section.
+		if store.PersonReadSource(c.SourceURL) {
+			chip.URL, chip.ReadAt = c.SourceURL, c.CheckedAt
+		}
+		chips = append(chips, chip)
 	}
 	return chips
 }

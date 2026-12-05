@@ -286,6 +286,7 @@ func main() {
 	mux.HandleFunc("POST /page/{id}/todo", s.pageTodo)
 	mux.HandleFunc("POST /page/{id}/note", s.pageNote)
 	mux.HandleFunc("POST /page/{id}/note/remove", s.pageNoteRemove)
+	mux.HandleFunc("POST /page/{id}/confirm", s.pageConfirm)
 	mux.HandleFunc("GET /coverage", s.coverage)
 	mux.HandleFunc("GET /quality", s.quality)
 	mux.HandleFunc("GET /orgs", s.orgs)

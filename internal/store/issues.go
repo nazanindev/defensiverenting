@@ -268,17 +268,26 @@ func collectIssues(ctx context.Context, q rowQuerier, cond string, args ...any) 
 	if err := scanIssueRows(ctx, q, `
 		SELECT pb.id, src.url,
 		       string_agg((ps.position + 1)::text, ', ' ORDER BY ps.position),
-		       (src.last_checked_at IS NULL)::text, src.last_fetch_note
+		       (src.last_checked_at IS NULL)::text, src.last_fetch_note,
+		       (src.url LIKE '`+personReadLike+`')::text
 		FROM playbook_statements ps
 		JOIN playbooks pb ON pb.id = ps.playbook_id
 		JOIN citations c ON c.statement_id = ps.statement_id
 		JOIN sources src ON src.id = c.source_id
 		WHERE `+cond+` AND src.kind <> 'editorial'
-		  AND btrim(c.quote) <> '' AND c.checked_at IS NULL AND NOT c.manually_verified
+		  AND btrim(c.quote) <> ''
+		  AND ((c.checked_at IS NULL AND NOT c.manually_verified)
+		       OR (src.url LIKE '`+personReadLike+`' AND c.checked_at < NOW() - '`+personReadWindow()+`'::interval))
 		GROUP BY pb.id, src.url, src.last_checked_at, src.last_fetch_note
 		ORDER BY pb.id, src.url`, args,
 		func(id int64, f []string) {
 			first := pos(strings.SplitN(f[1], ",", 2)[0])
+			// A code only a person reads (ADR-038): the quote waits for
+			// that read, or the last read is old.
+			if f[4] == "true" {
+				add(id, first, toConfirmCode, fmt.Sprintf("quotes from the state's code wait for a person's read (statement(s) %s): open each section on %s and confirm the words", f[1], f[0]))
+				return
+			}
 			if f[2] == "true" {
 				why := "it may block automated fetching"
 				if f[3] != "" {

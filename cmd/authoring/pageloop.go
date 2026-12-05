@@ -208,10 +208,18 @@ type loopStatement struct {
 	Todos    []store.StatementNote
 	Notes    []store.ReferenceNote
 	Fails    []string
+	// Confirm says a code quote on the statement waits for a person's read
+	// (ADR-038).
+	Confirm bool
 }
 
 type loopSource struct {
 	Publisher, Locator, Quote, URL string
+	// Waiting marks a code quote that waits for a person's read. ReadBy and
+	// ReadAt say who last read one and when.
+	Waiting bool
+	ReadBy  string
+	ReadAt  *time.Time
 }
 
 // loopRow is one line of the page: a statement, with the live one beside it
@@ -283,7 +291,7 @@ func (s *srv) loopPage(w http.ResponseWriter, r *http.Request) {
 	}
 	fails := map[string][]string{}
 	for _, f := range v.Row.Findings {
-		if f.Key != "" && !f.Hint && f.Code != "unreviewed-statement" {
+		if f.Key != "" && !f.Hint && f.Code != "unreviewed-statement" && f.Code != "to-confirm" {
 			fails[f.Key] = append(fails[f.Key], f.Detail)
 		}
 	}
@@ -307,7 +315,15 @@ func (s *srv) loopPage(w http.ResponseWriter, r *http.Request) {
 	view := func(n int, st store.CitedStatement, draft bool) *loopStatement {
 		ls := &loopStatement{N: n, Key: st.Key, Body: st.BodyMD, Question: question[st.ConceptSlug]}
 		for _, c := range st.Citations {
-			ls.Sources = append(ls.Sources, loopSource{Publisher: c.Publisher, Locator: c.Locator, Quote: c.Quote, URL: c.SourceURL})
+			src := loopSource{Publisher: c.Publisher, Locator: c.Locator, Quote: c.Quote, URL: c.SourceURL}
+			if store.PersonReadSource(c.SourceURL) {
+				src.Waiting = store.PersonReadWaiting(c.SourceURL, c.Quote, c.CheckedAt)
+				if !src.Waiting {
+					src.ReadBy, src.ReadAt = c.CheckedBy, c.CheckedAt
+				}
+				ls.Confirm = ls.Confirm || (draft && src.Waiting)
+			}
+			ls.Sources = append(ls.Sources, src)
 		}
 		if draft {
 			ls.Tips, ls.Todos, ls.Notes, ls.Fails = tips[st.Key], st.Notes, refs[st.Key], fails[st.Key]
@@ -455,6 +471,19 @@ func (s *srv) pageNoteRemove(w http.ResponseWriter, r *http.Request) {
 			return errors.New("no note named")
 		}
 		return s.pg.RemoveReferenceNote(r.Context(), note, actor(r))
+	})
+}
+
+// pageConfirm records a person's read of the code quotes on one statement
+// (ADR-038): they opened each section on the state's own page and found the
+// words.
+func (s *srv) pageConfirm(w http.ResponseWriter, r *http.Request) {
+	s.pageAct(w, r, "Confirmed.", func(id int64) error {
+		n, err := s.pg.ConfirmPersonRead(r.Context(), id, r.FormValue("key"), actor(r))
+		if err == nil && n == 0 {
+			return errors.New("no quote on that statement waits for a read")
+		}
+		return err
 	})
 }
 

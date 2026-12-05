@@ -12,6 +12,7 @@
 package drafting
 
 import (
+	"errors"
 	"context"
 	"fmt"
 	"html"
@@ -93,6 +94,10 @@ const (
 	maxBodyBytes  = 8 << 20 // 8 MiB read cap
 	maxReturnRune = 60_000  // truncate the text returned to the agent (full text is still cached)
 	userAgent     = "defensiverenting-drafting/0.1 (+https://defensiverenting.com)"
+	// browserAgent is the last try at a host that refuses both our name and
+	// Go's default with 403 (decided 2026-12-05). Tennessee's acts site
+	// serves its public chapters only to a browser's name.
+	browserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36"
 
 	// defaultArchiveBase is the Internet Archive's newest-snapshot endpoint;
 	// the id_ flag returns the original page without archive chrome.
@@ -157,6 +162,9 @@ func (tb *Toolbelt) renderTier(url string) (Receipt, bool) {
 	// authoring machine has 512 MB; a check run fetching several sources at
 	// once (sourcecheck.Run) may overlap its direct fetches freely but must
 	// queue here.
+	if store.PersonReadSource(url) {
+		return Receipt{}, false
+	}
 	renderGate.Lock()
 	defer renderGate.Unlock()
 	rtext, rerr := tb.render(url)
@@ -167,11 +175,19 @@ func (tb *Toolbelt) renderTier(url string) (Receipt, bool) {
 	return r, true
 }
 
+// ErrPersonRead is returned for a source no command may fetch: a state code
+// published only on a site whose terms do not allow software to read it
+// (ADR-038). A person reads it in a browser.
+var ErrPersonRead = errors.New("this site's terms do not allow software to read it; a person reads it in a browser")
+
 // fetchDirect performs one GET and extracts readable text: PDF extraction for
 // PDF responses, HTML stripping otherwise. Non-2xx statuses are errors. tier
 // labels the receipt: the same GET serves the direct tier and the archive
 // tier, which differ only in what the URL points at.
 func (tb *Toolbelt) fetchDirect(url, tier string) (Receipt, error) {
+	if store.PersonReadSource(strings.TrimPrefix(url, tb.archiveBase)) {
+		return Receipt{}, ErrPersonRead
+	}
 	status, ctype, body, err := get(url, userAgent)
 	if err != nil {
 		return Receipt{}, err
@@ -183,6 +199,11 @@ func (tb *Toolbelt) fetchDirect(url, tier string) (Receipt, error) {
 	if status == http.StatusForbidden {
 		if s2, c2, b2, err2 := get(url, ""); err2 == nil {
 			status, ctype, body = s2, c2, b2
+		}
+	}
+	if status == http.StatusForbidden {
+		if s3, c3, b3, err3 := get(url, browserAgent); err3 == nil {
+			status, ctype, body = s3, c3, b3
 		}
 	}
 	if status < 200 || status > 299 {

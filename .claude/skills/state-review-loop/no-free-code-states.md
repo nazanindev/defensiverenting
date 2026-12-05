@@ -1,6 +1,17 @@
 # States with no fetchable official code (decided 2026-10-02)
 
-Georgia, Tennessee, Mississippi and Arkansas publish their official code only through Lexis. Indiana's code site (iga.in.gov) blocks software. Never fetch or cite advance.lexis.com, and never cite Justia, FindLaw or any other code mirror.
+Georgia, Tennessee, Mississippi and Arkansas publish their official code only through Lexis. Indiana's code site (iga.in.gov) blocks software. Never fetch any LexisNexis address, and never cite Justia, FindLaw or any other code mirror.
+
+## Citing the code itself (ADR-038, 2026-12-05)
+
+For Arkansas, Georgia, Mississippi and Tennessee only, a statement may cite the official code when none of the sources below has the words.
+
+- The citation's URL is the state's public-access page: `https://www.lexisnexis.com/hottopics/arcode/`, `.../gacode/`, `.../mscode/` or `.../tncode/`. Nothing else on LexisNexis is a source.
+- Kind `statute`. The locator names the section, for example `T.C.A. § 66-28-507(c)`. The quote is the section's words.
+- No command fetches that page, and you do not either. Read the section on a code mirror (Justia is allowed as a research lead) and copy the words exactly. Never cite the mirror.
+- The quote is stored unconfirmed. A person reads the section on the state's page and confirms it on the page screen. The page cannot be published before that.
+- Prefer a source below when it has the same words. Software can check those every week.
+- Indiana is not in this rule. Its code is not on Lexis.
 
 ## What you may cite instead
 

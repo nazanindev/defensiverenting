@@ -674,3 +674,76 @@ func TestPageLoop_eachAgentHasOneJob(t *testing.T) {
 		t.Fatalf("err = %v; a failing page is not read yet", err)
 	}
 }
+
+// A state code only a person can read (ADR-038): the quote is stored
+// unconfirmed, the page waits in its own state, and a person's read moves it
+// to ready.
+func TestPageLoop_codeQuoteWaitsForAPersonsRead(t *testing.T) {
+	pg, jID, tID := revisionFixture(t)
+	ctx := context.Background()
+	src, err := pg.UpsertSource(ctx, store.UpsertSourceParams{URL: store.PersonReadCode("tennessee"), Publisher: "Tennessee Code", Kind: "statute"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := pg.IngestPlaybook(ctx, store.IngestPlaybookParams{
+		JurisdictionID: jID, TopicID: tID, Language: "en", Slug: "slug-" + t.Name(),
+		Title: "How do I get my deposit back?", IntroMD: "intro", Status: "draft", UpdatedBy: store.ActorDraftingAgent,
+		Statements: []store.IngestStatementParams{{BodyMD: loopLocked + " Call legal aid if you need help.", Language: "en",
+			Sources: []store.IngestCitationParams{{SourceID: src.ID, Locator: "T.C.A. § 66-28-301(a)", Quote: "the words of the section"}}}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var page int64
+	if err := pg.Pool().QueryRow(ctx, `SELECT id FROM playbooks WHERE jurisdiction_id=$1 AND topic_id=$2 AND status='draft'`, jID, tID).Scan(&page); err != nil {
+		t.Fatal(err)
+	}
+	key := statementKeys(t, pg, page)[0]
+	// The statement is read and stamped. The code quote still waits.
+	if err := pg.MarkStatementDone(ctx, page, key, "Tester"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pg.Pool().Exec(ctx, `
+		UPDATE citations SET checked_at = NULL, manually_verified = false, checked_by = '' WHERE source_id = $1`, src.ID); err != nil {
+		t.Fatal(err)
+	}
+	p, err := pg.TopicPageOf(ctx, page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.State != store.PageConfirm || p.ToConfirm != 1 || p.Fails != 0 || p.Why != "1 quote to confirm" {
+		t.Fatalf("state=%s to confirm=%d fails=%d why=%q findings=%+v", p.State, p.ToConfirm, p.Fails, p.Why, p.Findings)
+	}
+	if !p.NeedsPerson() {
+		t.Error("a page waiting for a read needs a person")
+	}
+	if c := store.CountTopic("t", "T", []store.TopicPage{p}); c.Confirm != 1 || c.Stuck != 0 || c.Fixing != 0 {
+		t.Errorf("counts = %+v", c)
+	}
+	// The weekly check never fetches the code page.
+	rows, err := pg.ListCitationsForCheck(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range rows {
+		if store.PersonReadSource(r.URL) {
+			t.Fatalf("the weekly check would fetch %s", r.URL)
+		}
+	}
+	// The read is a person's.
+	if _, err := pg.ConfirmPersonRead(ctx, page, key, store.ActorPageLoop); err == nil {
+		t.Fatal("the loop confirmed its own quote")
+	}
+	if n, err := pg.ConfirmPersonRead(ctx, page, key, "Tester"); err != nil || n != 1 {
+		t.Fatalf("confirm: n=%d err=%v", n, err)
+	}
+	if p, err = pg.TopicPageOf(ctx, page); err != nil || p.State != store.PageReady || p.ToConfirm != 0 {
+		t.Fatalf("after the read: state=%s to confirm=%d err=%v", p.State, p.ToConfirm, err)
+	}
+	// A read stands for a while, then the quote waits again.
+	if _, err := pg.Pool().Exec(ctx, `UPDATE citations SET checked_at = NOW() - interval '200 days' WHERE source_id = $1`, src.ID); err != nil {
+		t.Fatal(err)
+	}
+	if p, err = pg.TopicPageOf(ctx, page); err != nil || p.State != store.PageConfirm {
+		t.Fatalf("after 200 days: state=%s err=%v", p.State, err)
+	}
+}

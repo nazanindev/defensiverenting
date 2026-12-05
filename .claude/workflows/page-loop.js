@@ -80,6 +80,8 @@ Try changes: ${cmd} loop change <file.json> -token ${p.research}   (add -apply o
 
 You have every move, including claim and add. A new source follows the citation-research skill. Its quote is stored word for word from a source the command itself can read; your own word that you read it does not count, and the command refuses the move.
 
+On an Arkansas, Georgia, Mississippi or Tennessee page, when no act, court opinion or government copy has the words, cite the official code by section (read .claude/skills/state-review-loop/no-free-code-states.md first). Never fetch a LexisNexis address. The quote waits for a person's read, and that is a finished page for you, not a stuck one.
+
 A claim move keeps the statement's words and brings the source that backs them. Do not change what a statement says to fit a source you found.
 A source backs an answer only if it is about renting a home. A case about a commercial lease, farm land or another kind of contract is not a source for this page. If the state has no law on a question, add nothing for it and say so in the stuck reason, with where you looked.
 A statement is removed only to bring the page under a cap, one per change, and never to make room for a new one. Your two tries at a page move are your own; the fixer's do not count against you.
@@ -93,7 +95,7 @@ const reader = (p) => `You are the reader for one page of the page loop. You did
 Topic: ${topic}. Place: ${p.place}. Page id: ${p.page}.
 
 List the unread statements: ${cmd} decide pass -page ${p.page}
-For each one, fetch its source (${cmd} fetch <url>) and decide: does the stored quote back the sentence, all of it? PASS means the stored quote backs it. What the source says elsewhere does not count. A source that is not about renting a home (a commercial lease, farm land) does not back an answer here: leave it. If in doubt, leave it and say why in one short sentence.
+For each one, fetch its source (${cmd} fetch <url>) and decide: does the stored quote back the sentence, all of it? PASS means the stored quote backs it. What the source says elsewhere does not count. A source that is not about renting a home (a commercial lease, farm land) does not back an answer here: leave it. A citation to a state code page on lexisnexis.com cannot be fetched and waits for a person's read of the source: judge only whether its stored quote backs the sentence. If in doubt, leave it and say why in one short sentence.
 Write decisions.json as the listing describes, then: ${cmd} decide pass decisions.json -token ${p.reader} -apply
 
 A command that refuses says why. Do not look for a way around a refusal. Report it in "refused".`

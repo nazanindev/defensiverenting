@@ -20,6 +20,8 @@ import (
 // the tables. Without the EXISTS filter the checker re-fetches sources that no
 // page cites any more, and can flag a source on the strength of a quote that
 // nothing published depends on.
+//
+// A code only a person reads (ADR-038) is left out: no command fetches it.
 func (pg *PG) ListCitationsForCheck(ctx context.Context) ([]CitationCheckRow, error) {
 	rows, err := pg.pool.Query(ctx, `
 		SELECT s.id, s.url, s.publisher, c.quote, st.key::text, c.locator,
@@ -28,10 +30,11 @@ func (pg *PG) ListCitationsForCheck(ctx context.Context) ([]CitationCheckRow, er
 		JOIN sources s ON s.id = c.source_id
 		JOIN statements st ON st.id = c.statement_id
 		WHERE s.kind <> 'editorial' AND btrim(c.quote) <> ''
+		  AND s.url NOT LIKE $2
 		  AND EXISTS (SELECT 1 FROM playbook_statements ps JOIN playbooks pb ON pb.id = ps.playbook_id
 		              WHERE ps.statement_id = c.statement_id AND pb.language = ANY($1)
 		                AND pb.status IN ('draft', 'published'))
-		ORDER BY s.id`, ContentLanguages)
+		ORDER BY s.id`, ContentLanguages, personReadLike)
 	if err != nil {
 		return nil, err
 	}

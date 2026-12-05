@@ -20,14 +20,15 @@ import (
 // to-dos and holds, and the little that cannot be computed: who holds the
 // page and why the agent stopped on it.
 
-// The five states of a page (D5), and the one for a place with no page.
+// The states of a page (D5), and the one for a place with no page.
 const (
-	PageDone   = "done"   // the live page passes every check
-	PageReady  = "ready"  // a draft passes every check and waits to be published
-	PageFixing = "fixing" // the agent has work left
-	PageStuck  = "stuck"  // the agent stopped and said why
-	PageHeld   = "held"   // left alone on purpose
-	PageNone   = "none"   // the place has no page for this topic
+	PageDone    = "done"    // the live page passes every check
+	PageReady   = "ready"   // a draft passes every check and waits to be published
+	PageFixing  = "fixing"  // the agent has work left
+	PageStuck   = "stuck"   // the agent stopped and said why
+	PageConfirm = "confirm" // the agent is done; quotes wait for a person's read (ADR-038)
+	PageHeld    = "held"    // left alone on purpose
+	PageNone    = "none"    // the place has no page for this topic
 )
 
 // Page flag kinds the loop adds (D5, D7). Like every open page flag they
@@ -50,6 +51,9 @@ type TopicPage struct {
 	// Unread counts the statements waiting for the reader pass.
 	Fails  int
 	Unread int
+	// ToConfirm counts the code quotes waiting for a person's read
+	// (ADR-038).
+	ToConfirm int
 	// ClaimsChanged counts the statements of a draft whose claim differs
 	// from the live page: new, removed, or backed by different sources (D6).
 	ClaimsChanged int
@@ -70,7 +74,9 @@ type TopicPage struct {
 func (p TopicPage) Revision() bool { return p.Status == "draft" && p.LiveID != 0 }
 
 // NeedsPerson reports a state a person acts on.
-func (p TopicPage) NeedsPerson() bool { return p.State == PageStuck || p.State == PageReady }
+func (p TopicPage) NeedsPerson() bool {
+	return p.State == PageStuck || p.State == PageReady || p.State == PageConfirm
+}
 
 // TopicPages is a topic's table: every place with its page's state. Rows a
 // person has to act on come first: stuck, held, ready, then the rest.
@@ -266,6 +272,13 @@ func (pg *PG) pagesOf(ctx context.Context, audited []AuditRow) ([]TopicPage, err
 					n += strings.Count(ref, ",") + 1
 				}
 				p.Unread += max(n, 1)
+			case f.Code == toConfirmCode:
+				// One finding per source names every waiting statement.
+				n := 0
+				for _, ref := range stmtRefs.FindAllString(f.Detail, -1) {
+					n += strings.Count(ref, ",") + 1
+				}
+				p.ToConfirm += max(n, 1)
 			case counted(f):
 				p.Fails++
 			}
@@ -276,17 +289,25 @@ func (pg *PG) pagesOf(ctx context.Context, audited []AuditRow) ([]TopicPage, err
 			p.State, p.Why, p.LookAgain = PageHeld, h.note, h.again
 		case p.PageID == 0:
 			p.State = PageNone
-		case p.Fails == 0 && p.Unread == 0 && p.Status == "published":
+		case p.Fails == 0 && p.Unread == 0 && p.ToConfirm == 0 && p.Status == "published":
 			p.State = PageDone
-		case p.Fails == 0 && p.Unread == 0:
+		case p.Fails == 0 && p.Unread == 0 && p.ToConfirm == 0:
 			p.State = PageReady
 		case stuck[p.PageID] != "":
 			p.State, p.Why = PageStuck, stuck[p.PageID]
+		case p.Fails == 0 && p.Unread == 0:
+			// Nothing is left for the agent. The planned next step is a
+			// person's read of the code quotes.
+			p.State = PageConfirm
+			p.Why = fmt.Sprintf("%d quotes to confirm", p.ToConfirm)
+			if p.ToConfirm == 1 {
+				p.Why = "1 quote to confirm"
+			}
 		default:
 			p.State = PageFixing
 		}
 	}
-	rank := map[string]int{PageStuck: 0, PageHeld: 1, PageReady: 2, PageFixing: 3, PageNone: 4, PageDone: 5}
+	rank := map[string]int{PageStuck: 0, PageConfirm: 1, PageHeld: 2, PageReady: 3, PageFixing: 4, PageNone: 5, PageDone: 6}
 	slices.SortStableFunc(out, func(a, b TopicPage) int {
 		if d := rank[a.State] - rank[b.State]; d != 0 {
 			return d
@@ -310,6 +331,7 @@ type TopicCount struct {
 	Ready      int
 	Fixing     int
 	Stuck      int
+	Confirm    int
 	Held       int
 	// LawChangedPage is the page to open when exactly one page has a changed
 	// law, 0 otherwise.
@@ -332,6 +354,8 @@ func CountTopic(slug, name string, pages []TopicPage) TopicCount {
 			c.Ready++
 		case PageStuck:
 			c.Stuck++
+		case PageConfirm:
+			c.Confirm++
 		case PageHeld:
 			c.Held++
 		default:

@@ -74,6 +74,7 @@
         <td style="padding-left:0">{{.Place}}</td>
         <td>
           {{if eq .State "stuck"}}<span class="badge stuck">stuck</span>
+          {{else if eq .State "confirm"}}<span class="badge confirm">to confirm</span>
           {{else if eq .State "held"}}<span class="badge held">held</span>
           {{else if eq .State "ready"}}<span class="badge ready">ready</span>
           {{else if eq .State "fixing"}}<span class="badge fixing">being fixed</span>
