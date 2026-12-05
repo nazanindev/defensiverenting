@@ -112,8 +112,11 @@ const results = await pipeline(
     return { ...prev, research: r }
   },
   async (prev, p) => {
+    // The reader runs unless the page was recorded as stuck. Whether
+    // anything still fails is the command's call, not the agent's word: the
+    // reader's token is refused while a check fails.
     const last = prev.research || prev.fix
-    if (!last || !last.clean) return prev
+    if (!last || last.stuck_reason) return prev
     const r = await agent(reader(p), { label: `read ${p.place}`, phase: 'Read', schema: READ })
     return { ...prev, read: r }
   },
