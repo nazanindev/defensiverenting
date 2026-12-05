@@ -37,6 +37,7 @@ import (
 //	                          stop on a page and say why, for a person
 //	triage loop release <page-id> -session <name>
 //	triage loop hold <page-id> -reason <why> [-until YYYY-MM-DD] -by <name>
+//	triage loop reset <draft-id>                      throw away a draft only the loop wrote; the next run starts from the live page
 //
 
 func loop(ctx context.Context, pg *store.PG, args []string) {
@@ -58,6 +59,13 @@ func loop(ctx context.Context, pg *store.PG, args []string) {
 		loopRelease(ctx, pg, args[1:])
 	case "hold":
 		loopHold(ctx, pg, args[1:])
+	case "reset":
+		fs := flag.NewFlagSet("loop reset", flag.ExitOnError)
+		id := idAndFlags(fs, args[1:])
+		if err := pg.ResetLoopDraft(ctx, id); err != nil {
+			fatal(err)
+		}
+		fmt.Printf("draft %d is gone; the next run starts from the live page\n", id)
 	default:
 		loopTopic(ctx, pg, args)
 	}

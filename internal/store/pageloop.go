@@ -394,6 +394,47 @@ func (pg *PG) TopicBoard(ctx context.Context) ([]TopicCount, error) {
 	return out, nil
 }
 
+// ResetLoopDraft throws away a draft revision the loop made, so the next run
+// starts again from the live page. It is for a run whose rules changed
+// under it. It is refused unless the draft stands beside a live page, only
+// the loop has written to it, and no run holds it.
+func (pg *PG) ResetLoopDraft(ctx context.Context, id int64) error {
+	var status, by string
+	var live, claimed bool
+	err := pg.pool.QueryRow(ctx, `
+		SELECT pb.status, pb.updated_by,
+		       EXISTS (SELECT 1 FROM playbooks o WHERE o.topic_id = pb.topic_id AND o.jurisdiction_id = pb.jurisdiction_id
+		               AND o.language = pb.language AND o.status = 'published'),
+		       COALESCE(w.claimed_by <> '' AND w.claimed_at > NOW() - $2::interval, false)
+		FROM playbooks pb LEFT JOIN page_work w ON w.playbook_id = pb.id
+		WHERE pb.id = $1`, id, claimWindow()).Scan(&status, &by, &live, &claimed)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	switch {
+	case status != "draft":
+		return fmt.Errorf("page %d is %s; only a draft is reset", id, status)
+	case !live:
+		return fmt.Errorf("page %d has no live page behind it; a reset would lose the page", id)
+	case by != ActorPageLoop:
+		return fmt.Errorf("page %d was last changed by %s, not the loop; it is not reset", id, by)
+	case claimed:
+		return fmt.Errorf("page %d is held by a run; it is not reset", id)
+	}
+	var stamped int
+	if err := pg.pool.QueryRow(ctx, `
+		SELECT count(*) FROM page_steps WHERE playbook_id = $1`, id).Scan(&stamped); err != nil {
+		return err
+	}
+	if stamped == 0 {
+		return fmt.Errorf("the loop has no record of work on page %d; it is not reset", id)
+	}
+	return pg.AuthorDeletePlaybook(ctx, id)
+}
+
 // ── the before and after ────────────────────────────────────────────────
 
 // The kinds of difference between a draft statement and the live one (D6).
