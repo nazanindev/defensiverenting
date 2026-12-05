@@ -254,6 +254,12 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 	for i, s := range in.Statements {
 		keyPos[s.Key] = i
 	}
+	everyPage := map[string]bool{}
+	if in.Shape != nil {
+		for _, a := range in.Shape.Advice {
+			everyPage[a.Slug] = a.Use == "every_page"
+		}
+	}
 	for _, n := range in.Notes {
 		if n.Kind == "tip" || n.Warns == "" {
 			continue
@@ -271,6 +277,9 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 			}
 		}
 		switch {
+		case !needed && everyPage[n.Slug]:
+			// The shape puts this note on every page of the topic. The
+			// shape decides, so the note is not an orphan here.
 		case !needed:
 			add(AuditWarnings, "note-orphan", 0, false,
 				fmt.Sprintf("the page carries the note %q but no statement names a step that needs it", n.Slug))
@@ -372,7 +381,9 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 	for i, s := range in.Statements {
 		n := i + 1
 		body := strings.TrimSpace(s.Body)
-		words += len(strings.Fields(body))
+		if !sharedStatement(s.Citations) {
+			words += len(strings.Fields(body))
+		}
 		if voice.BareDeadline(body) {
 			add(AuditActionable, "deadline-shape", n, false,
 				fmt.Sprintf("statement %d gives a number of days without saying what they count from", n))
@@ -436,9 +447,17 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 			maxStatements += sh.Size.CityMore
 			maxExtras += sh.Size.CityMore
 		}
-		if sh.Size.MaxStatements > 0 && len(in.Statements) > maxStatements {
+		// The statements every page shares in the same words are not
+		// counted in any cap: no page can cut them.
+		counted := 0
+		for _, s := range in.Statements {
+			if !sharedStatement(s.Citations) {
+				counted++
+			}
+		}
+		if sh.Size.MaxStatements > 0 && counted > maxStatements {
 			add(AuditShape, "over-statements", 0, false,
-				fmt.Sprintf("the page has %d statements; the topic allows %d", len(in.Statements), maxStatements))
+				fmt.Sprintf("the page has %d statements, not counting the shared ones; the topic allows %d", counted, maxStatements))
 		}
 		// A must question may have a second statement under a later stage
 		// (the judgment, after the hearing). It fails only when none of its
@@ -459,6 +478,9 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 					fmt.Sprintf("statement %d runs %d words; the topic allows %d", i+1, n, sh.Size.MaxStatementWords))
 			}
 			stage, isMust := must[s.Concept]
+			if sharedStatement(s.Citations) {
+				continue
+			}
 			if !isMust {
 				extras++
 			} else if s.Stage != "" && s.Stage != stage && !inStage[s.Concept] {
