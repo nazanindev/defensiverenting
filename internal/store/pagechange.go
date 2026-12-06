@@ -552,9 +552,12 @@ func (pg *PG) ApplyChange(ctx context.Context, c Change) (ChangeResult, error) {
 			better = true
 		} else if countCheck(after.Findings, c.Check, c.CheckKey) < countCheck(before.Findings, c.Check, c.CheckKey) {
 			better = true
-		} else if cutChecks[c.Check] && len(after.Input.Statements) < len(before.Input.Statements) {
+		} else if cutChecks[c.Check] && capMeasure(after.Findings, c.Check) < capMeasure(before.Findings, c.Check) {
 			// A page over a cap by two comes down one statement at a time:
-			// a smaller page is progress while the cap still fails.
+			// it is progress while the cap still fails, as long as the cut
+			// brings down what that cap counts. A cut that only makes the
+			// page smaller is not (a must-answer statement removed under
+			// the extras cap, in the pilot).
 			better = true
 		}
 		if !better {
@@ -956,6 +959,21 @@ func addedFindings(before, after []AuditFinding) []AuditFinding {
 		out = append(out, f)
 	}
 	return out
+}
+
+var firstNumber = regexp.MustCompile(`\d+`)
+
+// capMeasure is what a size check counted: the first number in its
+// finding ("the page has 5 statements beyond ..."), or 0 when the check
+// does not fail.
+func capMeasure(fs []AuditFinding, code string) int {
+	for _, f := range fs {
+		if f.Code == code {
+			n, _ := strconv.Atoi(firstNumber.FindString(f.Detail))
+			return n
+		}
+	}
+	return 0
 }
 
 func findingList(fs []AuditFinding) string {
