@@ -8,6 +8,7 @@ package voice
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -720,6 +721,26 @@ func SaidOnceKinds(lang, text string) []string {
 			add(k)
 		}
 	}
+	return out
+}
+
+// RepeatedTips reports the tips whose own line a statement says, by slug
+// ("keep-a-record"). A tip is said by attaching it, not by writing its
+// words into a statement. The warnings have SaidOnceKinds.
+func RepeatedTips(lang, text string) []string {
+	if lang != "en" {
+		return nil
+	}
+	var out []string
+	for k, re := range repeatedOnce {
+		if k == "award" || k == "condemn" {
+			continue
+		}
+		if re.MatchString(text) {
+			out = append(out, k)
+		}
+	}
+	slices.Sort(out)
 	return out
 }
 

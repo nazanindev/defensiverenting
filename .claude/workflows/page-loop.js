@@ -65,6 +65,7 @@ Try changes: ${cmd} loop change <file.json> -token ${p.fixer}   (add -apply once
 
 Your moves: words, label, quote, remove, merge, order, tip, untip. You work with the sources the page already has. You do not add a statement, change a source, or record the page as stuck; the command refuses those.
 
+What a tip, a warning or a page note says is said by attaching the registry entry, never by writing its words into a statement. To fix warning-in-statement or advice-in-statement, take the sentence out with a words move and attach the entry with a tip move, in one change.
 A finding marked "hint" is for a person to read. Do not try to fix it; the command refuses a change aimed at one.
 A quote fix must keep the words the sentence uses: the command refuses a quote cut down so far that it no longer has them. To leave out a clause in the middle of a quote (a day count the page never states, for example), cite the same source twice with one piece each.
 
@@ -125,7 +126,7 @@ const reader = (p) => `You are the reader for one page of the page loop. You did
 Topic: ${topic}. Place: ${p.place}. Page id: ${p.page}.
 
 List the unread statements: ${cmd} decide pass -page ${p.page}
-For each one, fetch its source (${cmd} fetch <url>) and decide: does the stored quote back the sentence, all of it? PASS means the stored quote backs it. What the source says elsewhere does not count. A source that is not about renting a home (a commercial lease, farm land) does not back an answer here: leave it. A citation to a state code page on lexisnexis.com cannot be fetched and waits for a person's read of the source: judge only whether its stored quote backs the sentence. If in doubt, leave it and say why in one short sentence.
+For each one, fetch its source (${cmd} fetch <url>) and decide: does the stored quote back the sentence, all of it? PASS means the stored quote backs it. What the source says elsewhere does not count. A statement that says what one of the page's tips, warnings or notes says, in any words, is not passed: leave it and say which entry it repeats. A source that is not about renting a home (a commercial lease, farm land) does not back an answer here: leave it. A citation to a state code page on lexisnexis.com cannot be fetched and waits for a person's read of the source: judge only whether its stored quote backs the sentence. If in doubt, leave it and say why in one short sentence.
 Write decisions.json as the listing describes, then: ${cmd} decide pass decisions.json -token ${p.reader} -apply
 
 A command that refuses says why. Do not look for a way around a refusal. Report it in "refused".`

@@ -101,6 +101,7 @@ var shapePartOf = map[string]string{
 	"advice-not-used":      PartTips,
 	"warning-missing":      PartTips,
 	"warning-in-statement": PartTips,
+	"advice-in-statement":  PartTips,
 	"note-orphan":          PartTips,
 	"note-misplaced":       PartTips,
 	"over-statements":      PartSize,
@@ -242,11 +243,42 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 			add(AuditWarnings, "warning-missing", i+1, false,
 				fmt.Sprintf("statement %d says the landlord can owe the renter money and the page never says it is not automatic: attach the award note", i+1))
 		}
-		// A12: the rent warnings are notes, never sentences.
-		for _, k := range voice.SaidOnceKinds(in.Language, s.Body) {
-			if k == "owe" || k == "evict" || page.Warns[k] {
+		// A12, for every warning (2026-12-05): a warning is a page note,
+		// never a sentence. The shared statements are left out: their words
+		// are the same on every page and no page can change them.
+		shared := sharedStatement(s.Citations)
+		said := map[string]bool{}
+		if !shared {
+			for _, k := range voice.SaidOnceKinds(in.Language, s.Body) {
+				said[k] = true
 				add(AuditWarnings, "warning-in-statement", i+1, false,
-					fmt.Sprintf("statement %d says the %q warning as a sentence: it is a page note", i+1, k))
+					fmt.Sprintf("statement %d says the %q warning as a sentence: take the sentence out and attach the page note", i+1, k))
+			}
+		}
+		// The same rule for every tip and note the topic uses: what the
+		// registry says is said by attaching the entry, not by writing its
+		// words into a statement.
+		tipSaid := map[string]bool{}
+		if !shared {
+			for _, slug := range voice.RepeatedTips(in.Language, s.Body) {
+				tipSaid[slug] = true
+				add(AuditWarnings, "advice-in-statement", i+1, false,
+					fmt.Sprintf("statement %d says what the tip %q says: take the sentence out and attach the tip", i+1, slug))
+			}
+		}
+		if !shared && in.Shape != nil {
+			for _, a := range in.Shape.Advice {
+				if tipSaid[a.Slug] {
+					continue
+				}
+				// A warning the lint above caught is one finding, not two.
+				if a.Use == "never" || (len(said) > 0 && a.Kind != "tip") {
+					continue
+				}
+				if sent := repeatsAdvice(s.Body, a.Body); sent != "" {
+					add(AuditWarnings, "advice-in-statement", i+1, false,
+						fmt.Sprintf("statement %d says what %q says (%q): take the sentence out and attach %q", i+1, a.Slug, sent, a.Slug))
+				}
 			}
 		}
 	}
@@ -513,6 +545,41 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 // awardOwedRe is money a court makes the landlord pay the renter, in the
 // words the lint's award rule does not know.
 var awardOwedRe = regexp.MustCompile(`(?i)\b(court|judge) can (order|make) your landlord (to )?pay|\borders your landlord to pay\b|\bmust pay you\b|\bcan owe you\b|\bowes you (your|up to|\d)|\byou can (also )?(recover|ask for \d+ times)\b|\bmoney you may recover\b|\bcan be taken to court for the harm\b`)
+
+// repeatsAdvice returns the sentence of a statement that says what a
+// registry entry says, or "". It is a word-level test and a strict one: a
+// sentence repeats an entry only when it and one sentence of the entry
+// have nearly the same content words, each way. A statement that touches a
+// tip's subject shares some of its words and is not flagged; a first try
+// that asked for less flagged plain rules of law ("The law gives your
+// landlord 30 days to send it").
+func repeatsAdvice(body, advice string) string {
+	split := func(text string) []string {
+		return strings.FieldsFunc(text, func(r rune) bool { return r == '.' || r == '!' || r == '?' })
+	}
+	for _, entry := range split(advice) {
+		ew := sentenceWords(entry)
+		if len(ew) < 3 {
+			continue
+		}
+		for _, sent := range split(body) {
+			sw := sentenceWords(sent)
+			if len(sw) < 3 {
+				continue
+			}
+			shared := 0
+			for w := range sw {
+				if ew[w] {
+					shared++
+				}
+			}
+			if shared >= 3 && shared*4 >= len(sw)*3 && shared*4 >= len(ew)*3 {
+				return strings.TrimSpace(sent)
+			}
+		}
+	}
+	return ""
+}
 
 // tipRule says which statement a tip may sit under (ADR-035 D8): one tagged
 // with one of the concepts, or one whose words match under and not not.
