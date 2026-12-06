@@ -54,6 +54,7 @@ The topic's shape: ${cmd} shape ${topic} -json
 
 A command that refuses says why. Do not look for a way around a refusal: do not use another token, another command, or SQL. Report it instead.
 Work only through these commands. Do not delete or edit files outside your own scratch files, and do not touch any cache.
+Other agents share the scratchpad. Keep your files in a folder of your own named for your page, such as page-${p.page}.
 Every fix is judged against the stored quote, never against what the source page says elsewhere.`
 
 const fixer = (p) => `You are the fixer for one page of the page loop.
@@ -65,7 +66,7 @@ Try changes: ${cmd} loop change <file.json> -token ${p.fixer}   (add -apply once
 
 Your moves: words, label, quote, remove, merge, order, tip, untip. You work with the sources the page already has. You do not add a statement, change a source, or record the page as stuck; the command refuses those.
 
-What a tip, a warning or a page note says is said by attaching the registry entry, never by writing its words into a statement. To fix warning-in-statement or advice-in-statement, take the sentence out with a words move and attach the entry with a tip move, in one change.
+What a tip, a warning or a page note says is said by attaching the registry entry, never by writing its words into a statement. To fix warning-in-statement or advice-in-statement, take out only the sentence the entry says with a words move, and attach the entry with a tip move in the same change if the page does not carry it. Keep the fact the warning is about. The command accepts one result only and shows it when it refuses.
 A finding marked "hint" is for a person to read. Do not try to fix it; the command refuses a change aimed at one.
 A quote fix must keep the words the sentence uses: the command refuses a quote cut down so far that it no longer has them. To leave out a clause in the middle of a quote (a day count the page never states, for example), cite the same source twice with one piece each.
 
