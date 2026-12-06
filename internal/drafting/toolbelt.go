@@ -175,6 +175,39 @@ func (tb *Toolbelt) renderTier(url string) (Receipt, bool) {
 	return r, true
 }
 
+// FetchRaw performs one GET and returns the status and the body as served,
+// with the same tries at a refusing host as fetchDirect. It is for pages
+// read for their links or their markup (a legislature's list of acts), not
+// for a source's words. It refuses a source no command may fetch.
+func FetchRaw(url string) (int, []byte, error) {
+	if store.PersonReadSource(url) {
+		return 0, nil, ErrPersonRead
+	}
+	status, _, body, err := get(url, userAgent)
+	if err != nil {
+		return 0, nil, err
+	}
+	for _, ua := range []string{"", browserAgent} {
+		if status != http.StatusForbidden {
+			break
+		}
+		if s2, _, b2, err2 := get(url, ua); err2 == nil {
+			status, body = s2, b2
+		}
+	}
+	return status, body, nil
+}
+
+// TextOf turns a served document into its words: PDF extraction for a PDF,
+// HTML stripping otherwise.
+func TextOf(body []byte) (string, error) {
+	if isPDF("", body) {
+		text, _, err := pdfExtract(body)
+		return text, err
+	}
+	return htmlStripper{}.extract(decodeHTML(body)), nil
+}
+
 // ErrPersonRead is returned for a source no command may fetch: a state code
 // published only on a site whose terms do not allow software to read it
 // (ADR-038). A person reads it in a browser.

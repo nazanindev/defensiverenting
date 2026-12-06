@@ -79,7 +79,7 @@ func (pg *PG) ConfirmPersonRead(ctx context.Context, playbookID int64, key, by s
 		 WHERE ps.playbook_id = $1 AND s.id = ps.statement_id AND s.key = $2::uuid
 		   AND c.statement_id = s.id AND src.id = c.source_id
 		   AND btrim(c.quote) <> '' AND src.url LIKE $4
-		   AND (c.checked_at IS NULL OR c.checked_at < NOW() - $5::interval)`,
+		   AND (c.checked_at IS NULL OR c.checked_at < NOW() - $5::interval OR `+codeChangedSQL+`)`,
 		playbookID, key, by, personReadLike, personReadWindow())
 	if err != nil {
 		return 0, fmt.Errorf("confirm quotes: %w", err)

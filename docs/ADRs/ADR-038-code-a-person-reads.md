@@ -70,7 +70,26 @@ Under a code citation the public page says: "A person read this section on [date
 
 When a host answers both our named user agent and Go's default with 403, the fetcher tries once more with a browser's name. This reads Tennessee's public chapters. It does not apply to a LexisNexis address (D2).
 
+### D7. The weekly run watches each legislature's new acts
+
+Nothing can watch the code. Software can read each legislature's own record of what it passed, so the weekly source check reads that and notes every act that names a code section one of our pages cites. A quote read before such an act goes back to "to confirm", and the page screen links the act.
+
+| State | What is read |
+|---|---|
+| Tennessee | The Secretary of State's numbered public chapters of the sitting General Assembly. New numbers are read in order. |
+| Georgia | The governor's list of bills signed this year. Each new one is read. |
+| Mississippi | The bill status site's answer for each cited section: the measures of this session and the last that touch it. Only one that became law counts. |
+| Arkansas | The General Assembly's table of code sections amended, for this year's sessions and last year's. |
+
+- An act that names a section does not always change it. A false alarm costs one more read by a person. A miss costs a wrong page. The readers err toward naming too many.
+- On the first run for a state, what is already passed is noted and never held against a quote. Only an act found on a later run reopens one.
+- A state whose list cannot be read is logged, and the date of its last good read is kept. The other states still run.
+- The 180-day read stays, as the floor under the watcher.
+
+Tested against the live sites on 2026-12-05: all four were read. Read for 2025, the readers found the acts known to have changed the cited Mississippi and Arkansas sections.
+
 ## Not built
 
-- Watching each legislature's list of new acts for the sections these pages cite. Until then the 180-day read is the only check for change.
 - A list of every waiting quote across topics. Today they are found page by page.
+- A place in the authoring app that shows when each state's acts were last read, and a failed read. Today that is in the weekly run's log.
+- Special sessions in Mississippi.

@@ -277,7 +277,8 @@ func collectIssues(ctx context.Context, q rowQuerier, cond string, args ...any) 
 		WHERE `+cond+` AND src.kind <> 'editorial'
 		  AND btrim(c.quote) <> ''
 		  AND ((c.checked_at IS NULL AND NOT c.manually_verified)
-		       OR (src.url LIKE '`+personReadLike+`' AND c.checked_at < NOW() - '`+personReadWindow()+`'::interval))
+		       OR (src.url LIKE '`+personReadLike+`' AND c.checked_at < NOW() - '`+personReadWindow()+`'::interval)
+		       OR (src.url LIKE '`+personReadLike+`' AND `+codeChangedSQL+`))
 		GROUP BY pb.id, src.url, src.last_checked_at, src.last_fetch_note
 		ORDER BY pb.id, src.url`, args,
 		func(id int64, f []string) {

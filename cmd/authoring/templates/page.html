@@ -145,7 +145,7 @@
 {{define "loop-stmt"}}
 {{with .S}}
 <p class="stmt">{{.Body}}</p>
-<p class="src">{{if .Question}}{{.Question}} · {{end}}{{range $i, $c := .Sources}}{{if $i}}; {{end}}{{if $c.URL}}<a href="{{$c.URL}}" target="_blank" rel="noopener">{{if $c.Publisher}}{{$c.Publisher}}{{else}}source{{end}}</a>{{else}}{{$c.Publisher}}{{end}}{{if $c.Locator}} {{$c.Locator}}{{end}}{{if $c.Quote}}: "{{$c.Quote}}"{{end}}{{if $c.Waiting}} <b class="wait">not read yet</b>{{else if $c.ReadAt}} <span class="muted">read by {{$c.ReadBy}}, {{date $c.ReadAt}}</span>{{end}}{{end}}</p>
+<p class="src">{{if .Question}}{{.Question}} · {{end}}{{range $i, $c := .Sources}}{{if $i}}; {{end}}{{if $c.URL}}<a href="{{$c.URL}}" target="_blank" rel="noopener">{{if $c.Publisher}}{{$c.Publisher}}{{else}}source{{end}}</a>{{else}}{{$c.Publisher}}{{end}}{{if $c.Locator}} {{$c.Locator}}{{end}}{{if $c.Quote}}: "{{$c.Quote}}"{{end}}{{if $c.Changed}} <b class="wait">read again: <a href="{{$c.Changed.ActURL}}" target="_blank" rel="noopener">{{$c.Changed.Act}}</a> names this section</b>{{else if $c.Waiting}} <b class="wait">not read yet</b>{{else if $c.ReadAt}} <span class="muted">read by {{$c.ReadBy}}, {{date $c.ReadAt}}</span>{{end}}{{end}}</p>
 {{if and .Confirm $.Tools}}
 <form method="post" action="/page/{{$.Page}}/confirm" class="confirm">
   <input type="hidden" name="key" value="{{.Key}}">

@@ -11,7 +11,9 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"time"
 
+	"github.com/nazanindev/defensiverenting/internal/codewatch"
 	"github.com/nazanindev/defensiverenting/internal/drafting"
 	"github.com/nazanindev/defensiverenting/internal/sourcecheck"
 	"github.com/nazanindev/defensiverenting/internal/store"
@@ -63,6 +65,17 @@ func main() {
 	}
 	if res.ValuesConfirmed+res.ValuesDrifted > 0 {
 		fmt.Printf("rule values: %d quote(s) confirmed, %d missing from their source\n", res.ValuesConfirmed, res.ValuesDrifted)
+	}
+	// The states whose code only a person can read (ADR-038): no page of
+	// their code is fetched. Their legislatures' new acts are read instead,
+	// and an act that names a cited section sends its quotes back to a
+	// person.
+	acts, err := codewatch.Run(ctx, pg, codewatch.Web{Raw: drafting.FetchRaw, Text: drafting.TextOf}, time.Now(), logf)
+	if err != nil {
+		log.Fatalf("check-sources: new acts: %v", err)
+	}
+	if acts.States > 0 {
+		fmt.Printf("new acts: %d state(s) watched, %d new act(s) name a cited code section, %d state(s) could not be read\n", acts.States, acts.New, acts.Failed)
 	}
 	if res.Skipped > 0 {
 		// Reported on its own line, and last, because it is the number that

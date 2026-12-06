@@ -909,3 +909,87 @@ func TestPageLoop_quoteFixKeepsTheWordsTheSentenceUses(t *testing.T) {
 		t.Fatalf("lost = %v; two pieces keep every word", lost)
 	}
 }
+
+// A new act that names a code section sends a confirmed quote of that
+// section back to a person (ADR-038 D7). An act that was already there
+// when the state was first watched does not.
+func TestPageLoop_newActReopensAConfirmedCodeQuote(t *testing.T) {
+	pg, jID, tID := revisionFixture(t)
+	ctx := context.Background()
+	code := store.PersonReadCode("tennessee")
+	src, err := pg.UpsertSource(ctx, store.UpsertSourceParams{URL: code, Publisher: "Tennessee Code", Kind: "statute"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := pg.IngestPlaybook(ctx, store.IngestPlaybookParams{
+		JurisdictionID: jID, TopicID: tID, Language: "en", Slug: "slug-" + t.Name(),
+		Title: "How do I get my deposit back?", IntroMD: "intro", Status: "draft", UpdatedBy: store.ActorDraftingAgent,
+		Statements: []store.IngestStatementParams{{BodyMD: loopLocked + " Call legal aid if you need help.", Language: "en",
+			Sources: []store.IngestCitationParams{{SourceID: src.ID, Locator: "T.C.A. § 66-28-512(b)", Quote: "the words of the section"}}}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var page int64
+	if err := pg.Pool().QueryRow(ctx, `SELECT id FROM playbooks WHERE jurisdiction_id=$1 AND topic_id=$2 AND status='draft'`, jID, tID).Scan(&page); err != nil {
+		t.Fatal(err)
+	}
+	key := statementKeys(t, pg, page)[0]
+	if err := pg.MarkStatementDone(ctx, page, key, "Tester"); err != nil {
+		t.Fatal(err)
+	}
+	state := func() string {
+		t.Helper()
+		p, err := pg.TopicPageOf(ctx, page)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p.State
+	}
+	if state() != store.PageReady {
+		t.Fatalf("state = %s; the quote is confirmed", state())
+	}
+	if _, err := pg.Pool().Exec(ctx, `DELETE FROM code_changes WHERE code_url = $1; `, code); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pg.Pool().Exec(ctx, `DELETE FROM code_watch WHERE code_url = $1`, code); err != nil {
+		t.Fatal(err)
+	}
+	cited, err := pg.CitedCodeSections(ctx)
+	if err != nil || !slices.Contains(cited[code], "66-28-512") {
+		t.Fatalf("cited = %v err=%v", cited[code], err)
+	}
+	// The first run: the act was already there. Nothing is held against
+	// the quote.
+	old := store.CodeChange{Section: "66-28-512", Act: "Public Chapter 12", ActURL: "https://example.gov/pc0012.pdf"}
+	if n, err := pg.SaveCodeWatch(ctx, code, []string{"114 pc 12"}, []store.CodeChange{old}); err != nil || n != 0 {
+		t.Fatalf("first run: n=%d err=%v", n, err)
+	}
+	if state() != store.PageReady {
+		t.Fatalf("state = %s; an act older than the watching does not reopen a quote", state())
+	}
+	// A later run finds an act on another section, then one on ours.
+	other := store.CodeChange{Section: "66-28-51", Act: "Public Chapter 13", ActURL: "https://example.gov/pc0013.pdf"}
+	if _, err := pg.SaveCodeWatch(ctx, code, []string{"114 pc 13"}, []store.CodeChange{other}); err != nil {
+		t.Fatal(err)
+	}
+	if state() != store.PageReady {
+		t.Fatalf("state = %s; section 66-28-51 is not section 66-28-512", state())
+	}
+	fresh := store.CodeChange{Section: "66-28-512", Act: "Public Chapter 14", ActURL: "https://example.gov/pc0014.pdf"}
+	if n, err := pg.SaveCodeWatch(ctx, code, []string{"114 pc 14"}, []store.CodeChange{fresh}); err != nil || n != 1 {
+		t.Fatalf("n=%d err=%v", n, err)
+	}
+	if state() != store.PageConfirm {
+		t.Fatalf("state = %s; a new act on the section sends the quote back to a person", state())
+	}
+	changes, err := pg.PageCodeChanges(ctx, page)
+	if err != nil || len(changes) != 1 || changes[0].Act != "Public Chapter 14" {
+		t.Fatalf("changes = %+v err=%v", changes, err)
+	}
+	if n, err := pg.ConfirmPersonRead(ctx, page, key, "Tester"); err != nil || n != 1 {
+		t.Fatalf("confirm: n=%d err=%v", n, err)
+	}
+	if state() != store.PageReady {
+		t.Fatalf("state = %s; the person read it again", state())
+	}
+}

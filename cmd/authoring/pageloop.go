@@ -237,6 +237,9 @@ type loopSource struct {
 	Waiting bool
 	ReadBy  string
 	ReadAt  *time.Time
+	// Changed is the act found since the last read that names the quote's
+	// section; nil when none.
+	Changed *store.CodeChange
 }
 
 // loopRow is one line of the page: a statement, with the live one beside it
@@ -313,6 +316,11 @@ func (s *srv) loopPage(w http.ResponseWriter, r *http.Request) {
 			question[q.Slug] = q.Question
 		}
 	}
+	codeChanges, err := s.pg.PageCodeChanges(ctx, v.Row.PageID)
+	if err != nil {
+		s.serverError(w, err)
+		return
+	}
 	records, err := s.pg.PageCoverageRecords(ctx, v.Row.PageID)
 	if err != nil {
 		s.serverError(w, err)
@@ -353,7 +361,8 @@ func (s *srv) loopPage(w http.ResponseWriter, r *http.Request) {
 		for _, c := range st.Citations {
 			src := loopSource{Publisher: c.Publisher, Locator: c.Locator, Quote: c.Quote, URL: c.SourceURL}
 			if store.PersonReadSource(c.SourceURL) {
-				src.Waiting = store.PersonReadWaiting(c.SourceURL, c.Quote, c.CheckedAt)
+				src.Changed = store.ChangedSince(codeChanges, c.SourceURL, c.Locator, c.CheckedAt)
+				src.Waiting = store.PersonReadWaiting(c.SourceURL, c.Quote, c.CheckedAt) || src.Changed != nil
 				if !src.Waiting {
 					src.ReadBy, src.ReadAt = c.CheckedBy, c.CheckedAt
 				}
