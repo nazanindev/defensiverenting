@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -71,16 +72,19 @@ func (s *srv) topics(w http.ResponseWriter, r *http.Request) {
 }
 
 type topicView struct {
-	Actor     string
-	Slug      string
-	Name      string
-	Count     store.TopicCount
-	Pages     []store.TopicPage
-	Shape     *store.TopicShape
-	Proposals []store.ShapeProposal
-	Pilot     store.Pilot
-	ShowShape bool
-	Msg       string
+	Actor string
+	Slug  string
+	Name  string
+	Count store.TopicCount
+	Pages []store.TopicPage
+	// PilotPages is the pilot places' rows while the pilot is not passed.
+	// They are shown first, apart from the places that wait for it.
+	PilotPages []store.TopicPage
+	Shape      *store.TopicShape
+	Proposals  []store.ShapeProposal
+	Pilot      store.Pilot
+	ShowShape  bool
+	Msg        string
 }
 
 func (s *srv) topic(w http.ResponseWriter, r *http.Request) {
@@ -110,9 +114,22 @@ func (s *srv) topic(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, err)
 		return
 	}
+	count := store.CountTopic(slug, shapes[0].Name, pages)
+	var inPilot []store.TopicPage
+	if pilot.At == nil {
+		var rest []store.TopicPage
+		for _, p := range pages {
+			if slices.Contains(store.PilotPlaces, p.PlaceSlug) {
+				inPilot = append(inPilot, p)
+			} else {
+				rest = append(rest, p)
+			}
+		}
+		pages = rest
+	}
 	s.render(w, "topic.html", topicView{
-		Pilot: pilot,
-		Actor: actor(r), Slug: slug, Name: shapes[0].Name, Count: store.CountTopic(slug, shapes[0].Name, pages),
+		Pilot: pilot, PilotPages: inPilot,
+		Actor: actor(r), Slug: slug, Name: shapes[0].Name, Count: count,
 		Pages: pages, Shape: &shapes[0], Proposals: props, ShowShape: r.FormValue("shape") != "", Msg: r.FormValue("msg"),
 	})
 }

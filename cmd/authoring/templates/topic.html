@@ -16,6 +16,7 @@
   .shape textarea { width: 100%; }
   .shape form { margin-top: 14px; }
   .pilot { margin-top: 8px; }
+  tr.group td { padding: 18px 0 6px; font-size: .75rem; font-weight: 600; color: #7a5c5c; text-transform: uppercase; letter-spacing: .05em; border-bottom: 1px solid #e8dede; }
   .linkbtn { font: inherit; font-size: .85rem; color: #9b2335; background: none; border: none; padding: 0; cursor: pointer; text-decoration: underline; }
 </style>
 </head>
@@ -69,7 +70,20 @@
       <tr><th style="padding-left:0;width:190px">Place</th><th style="width:130px">Status</th><th>Why</th><th style="width:170px">Updated</th><th style="width:140px"></th></tr>
     </thead>
     <tbody>
-      {{range .Pages}}
+      {{if .PilotPages}}
+      <tr class="group"><td colspan="5">Pilot</td></tr>
+      {{range .PilotPages}}{{template "topic-row" .}}{{end}}
+      <tr class="group"><td colspan="5">After the pilot</td></tr>
+      {{end}}
+      {{range .Pages}}{{template "topic-row" .}}{{end}}
+    </tbody>
+  </table>
+  </div>
+</main>
+</body>
+</html>
+
+{{define "topic-row"}}
       <tr>
         <td style="padding-left:0">{{.Place}}</td>
         <td>
@@ -91,10 +105,4 @@
         <td class="muted small">{{if .WorkedAt}}{{datetime .WorkedAt}}{{else if .UpdatedAt}}{{datetime .UpdatedAt}}{{end}}</td>
         <td>{{if .PageID}}<a href="/page/{{.PageID}}">{{if and .LiveID (eq .Status "draft")}}Before and after{{else}}Open{{end}}</a>{{end}}</td>
       </tr>
-      {{end}}
-    </tbody>
-  </table>
-  </div>
-</main>
-</body>
-</html>
+{{end}}
