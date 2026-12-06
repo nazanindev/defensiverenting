@@ -88,6 +88,10 @@ Nothing can watch the code. Software can read each legislature's own record of w
 
 Tested against the live sites on 2026-12-05: all four were read. Read for 2025, the readers found the acts known to have changed the cited Mississippi and Arkansas sections.
 
+### D8. A statement that cites the code states the rule plainly
+
+The pages of these four states were written as "Legal Aid's booklet says ...", because the booklet was the only source and a nonprofit cannot carry a legal claim alone. Once a statement cites the code, that framing goes: the check `source-in-text` fails a statement that names a booklet in its words and cites a statute or regulation. The fix says the same rule without the source and may bring no new number. A statement backed only by a booklet keeps the framing. A step told at second hand ("It says to check with a lawyer") fails on any page and is written as the step.
+
 ## Not built
 
 - A list of every waiting quote across topics. Today they are found page by page.

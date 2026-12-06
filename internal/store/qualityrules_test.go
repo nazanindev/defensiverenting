@@ -198,3 +198,32 @@ func TestSharedWording(t *testing.T) {
 		t.Error("an ordinary statement was taken for a shared one")
 	}
 }
+
+// A statement that cites the law does not name a booklet in its words, and
+// a step is never told at second hand.
+func TestSourceInText(t *testing.T) {
+	law := store.QualityCitation{SourceKind: "statute", URL: "https://www.lexisnexis.com/hottopics/tncode/", Locator: "T.C.A. § 66-28-501(a)", Quote: "the words"}
+	booklet := store.QualityCitation{SourceKind: "nonprofit", URL: "https://example.org/booklet.pdf", Locator: "p. 2", Quote: "the words", Checked: true}
+	fails := func(body string, cites ...store.QualityCitation) bool {
+		in := store.AuditInput{Language: "en", PageKind: "playbook", Statements: []store.AuditStatement{{Key: "k", Body: body, Citations: cites}}}
+		for _, f := range store.PageAuditChecks(in) {
+			if f.Code == "source-in-text" {
+				return true
+			}
+		}
+		return false
+	}
+	framed := "Legal Aid's booklet for 17 counties says to write your landlord about a repair problem and keep a copy."
+	if !fails(framed, booklet, law) {
+		t.Error("a statement that cites the law still names the booklet, and passed")
+	}
+	if fails(framed, booklet) {
+		t.Error("with only the booklet behind it, naming the booklet is the honest wording")
+	}
+	if !fails("You may sue your landlord. It says to check with a lawyer to see what you can do.", booklet) {
+		t.Error("a step told at second hand passed")
+	}
+	if fails("In 17 Tennessee counties, write your landlord about a repair problem and keep a copy.", booklet, law) {
+		t.Error("a plain statement failed")
+	}
+}

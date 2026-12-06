@@ -244,6 +244,15 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 			add(AuditWarnings, "warning-missing", i+1, false,
 				fmt.Sprintf("statement %d says the landlord can owe the renter money and the page never says it is not automatic: attach the award note", i+1))
 		}
+		// A statement states the rule. It does not report what a booklet
+		// says. The pages of the states whose code could not be cited were
+		// written as "Legal Aid's booklet says ...", because the booklet
+		// was the only source. Where the statement now cites the law, that
+		// framing goes. A step reported at second hand ("It says to check
+		// with a lawyer") is written as the step, whatever the source.
+		if why := sourceInText(s); why != "" {
+			add(AuditVoice, "source-in-text", i+1, false, fmt.Sprintf("statement %d %s", i+1, why))
+		}
 		// The shared statements read the same on every page (the shape's
 		// order rule). The topic's wording is held here.
 		if want := sharedWording(s); want != "" && collapseWS(s.Body) != want {
@@ -547,6 +556,28 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 // awardOwedRe is money a court makes the landlord pay the renter, in the
 // words the lint's award rule does not know.
 var awardOwedRe = regexp.MustCompile(`(?i)\b(court|judge) can (order|make) your landlord (to )?pay|\borders your landlord to pay\b|\bmust pay you\b|\bcan owe you\b|\bowes you (your|up to|\d)|\byou can (also )?(recover|ask for \d+ times)\b|\bmoney you may recover\b|\bcan be taken to court for the harm\b|\b(court|judge|it) (may|can) (also )?award\b|\baward (you )?(costs|money|damages)\b|\bcourt[^.]*\bmust refund\b`)
+
+var (
+	// namesSource is a booklet or brochure named in a statement's words.
+	namesSource = regexp.MustCompile(`(?i)\b(?:booklet|brochure)s?\b`)
+	// reportedStep is a step told at second hand.
+	reportedStep = regexp.MustCompile(`(?i)\b(?:it|the (?:booklet|brochure|guide)) says to\b`)
+)
+
+// sourceInText says why a statement fails source-in-text, or "".
+func sourceInText(s AuditStatement) string {
+	if m := reportedStep.FindString(s.Body); m != "" {
+		return fmt.Sprintf("reports a step at second hand (%q): write the step itself", m)
+	}
+	if m := namesSource.FindString(s.Body); m != "" {
+		for _, c := range s.Citations {
+			if (c.SourceKind == "statute" || c.SourceKind == "regulation") && strings.TrimSpace(c.Quote) != "" {
+				return fmt.Sprintf("names a %s in its words though it cites the law: state the rule plainly and let the citation carry the source", strings.ToLower(m))
+			}
+		}
+	}
+	return ""
+}
 
 // payAndBenefits is the wording of the shared statement on pay and
 // benefits. 2026-12-06: "In most cases" was added, because the CFPB quote

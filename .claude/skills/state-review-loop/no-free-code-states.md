@@ -12,6 +12,8 @@ For Arkansas, Georgia, Mississippi and Tennessee only, a statement may cite the 
 - The quote is stored unconfirmed. A person reads the section on the state's page and confirms it on the page screen. The page cannot be published before that.
 - Prefer a source below when it has the same words. Software can check those every week.
 - Indiana is not in this rule. Its code is not on Lexis.
+- **Once a statement cites the code, it states the rule plainly.** Take "Legal Aid's booklet says ..." out of its words and let the citation carry the source (check `source-in-text`). A statement backed only by a booklet keeps that wording: there it is the honest one.
+- A step is written as the step. "It says to check with a lawyer" becomes "Check with a lawyer."
 
 ## What you may cite instead
 

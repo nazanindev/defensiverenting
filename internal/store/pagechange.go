@@ -340,6 +340,20 @@ func (pg *PG) ApplyChange(ctx context.Context, c Change) (ChangeResult, error) {
 				// taking out that sentence and nothing else. In the pilot
 				// the fixer cleared the check by cutting the fact the
 				// warning was about.
+				// Taking the source out of a statement's words changes how
+				// it is said, not what it says: no number comes in that the
+				// statement did not have.
+				if m.Kind == MoveWords && c.Check == "source-in-text" {
+					had := map[string]bool{}
+					for _, num := range bodyNumber.FindAllString(current[i].BodyMD, -1) {
+						had[num] = true
+					}
+					for _, num := range bodyNumber.FindAllString(m.Statement.BodyMD, -1) {
+						if !had[num] {
+							return discardf("move %d: source-in-text is fixed by saying the same rule without naming the source; the number %s is not in the statement now", n+1, num)
+						}
+					}
+				}
 				// A shared statement takes the topic's words exactly.
 				if m.Kind == MoveWords && c.Check == "shared-wording" {
 					if want := SharedWording(current[i].BodyMD); collapseWS(m.Statement.BodyMD) != want {
