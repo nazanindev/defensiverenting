@@ -793,3 +793,18 @@ func TestExplainAddsFixedGloss(t *testing.T) {
 		}
 	}
 }
+
+// A warning or a tip written into a statement is fixed by taking out that
+// sentence only. The fact it was about stays.
+func TestStripRepeated_takesOutOnlyTheRepeatedSentence(t *testing.T) {
+	in := "The court can end your rental agreement or order repairs. It may also award costs and money, including rent wrongly kept. You get this money only if you win your case and your landlord pays."
+	want := "The court can end your rental agreement or order repairs. It may also award costs and money, including rent wrongly kept."
+	if got := StripRepeated("en", in); got != want {
+		t.Errorf("got %q", got)
+	}
+	shared := "Your landlord can take money from your pay or benefits only after winning in court. The court must issue a judgment (the court's final decision) that you owe the debt. If you are sued, do not ignore it. You can lose the case if you do not go to court."
+	wantShared := "Your landlord can take money from your pay or benefits only after winning in court. The court must issue a judgment (the court's final decision) that you owe the debt."
+	if got := StripRepeated("en", shared); got != wantShared {
+		t.Errorf("got %q", got)
+	}
+}

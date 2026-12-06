@@ -747,6 +747,30 @@ func RepeatedTips(lang, text string) []string {
 	return out
 }
 
+// StripRepeated removes from a statement every sentence that a warning, a
+// tip or a note says (the lines SaidOnceKinds and RepeatedTips find),
+// whether or not the page carries the entry yet. It is the whole fix for a
+// statement that writes a registry entry's words into its text: nothing
+// else in the statement changes.
+func StripRepeated(lang, text string) string {
+	if lang != "en" {
+		return text
+	}
+	for _, m := range repeatedWarning.FindAllString(text, -1) {
+		text = strings.Replace(text, m, " ", 1)
+	}
+	for _, re := range repeatedOnce {
+		for {
+			m := re.FindString(text)
+			if m == "" {
+				break
+			}
+			text = strings.Replace(text, m, " ", 1)
+		}
+	}
+	return strings.TrimSpace(strings.Join(strings.Fields(text), " "))
+}
+
 // StripSaidOnce removes from a statement the sentences its page now says
 // once: the owe or evict warning (with its "Get legal help first" tail) when
 // the page carries that note, and the lines behind the page's other notes

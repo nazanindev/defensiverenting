@@ -539,7 +539,7 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 
 // awardOwedRe is money a court makes the landlord pay the renter, in the
 // words the lint's award rule does not know.
-var awardOwedRe = regexp.MustCompile(`(?i)\b(court|judge) can (order|make) your landlord (to )?pay|\borders your landlord to pay\b|\bmust pay you\b|\bcan owe you\b|\bowes you (your|up to|\d)|\byou can (also )?(recover|ask for \d+ times)\b|\bmoney you may recover\b|\bcan be taken to court for the harm\b`)
+var awardOwedRe = regexp.MustCompile(`(?i)\b(court|judge) can (order|make) your landlord (to )?pay|\borders your landlord to pay\b|\bmust pay you\b|\bcan owe you\b|\bowes you (your|up to|\d)|\byou can (also )?(recover|ask for \d+ times)\b|\bmoney you may recover\b|\bcan be taken to court for the harm\b|\b(court|judge|it) (may|can) (also )?award\b|\baward (you )?(costs|money|damages)\b|\bcourt[^.]*\bmust refund\b`)
 
 // repeatsAdvice returns the sentence of a statement that says what a
 // registry entry says, or "". It is a word-level test and a strict one: a

@@ -12,6 +12,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/nazanindev/defensiverenting/internal/voice"
 )
 
 // The page loop's one write (ADR-037 D2 to D4). An agent hands in a change:
@@ -73,6 +75,10 @@ type Move struct {
 
 // sizeChecks are the page checks a cut or a merge fixes.
 var sizeChecks = map[string]bool{"over-statements": true, "over-words": true}
+
+// repeatChecks are the checks for a registry entry's words written into a
+// statement.
+var repeatChecks = map[string]bool{"warning-in-statement": true, "advice-in-statement": true}
 
 // cutChecks are the checks a removal may name: the page is over one of its
 // caps. A statement never leaves the page to clear a check on itself, since
@@ -322,6 +328,16 @@ func (pg *PG) ApplyChange(ctx context.Context, c Change) (ChangeResult, error) {
 						return discardf("move %d: %s", n+1, why)
 					}
 					rewrites = append(rewrites, rewrite{key: m.Key, before: current[i].BodyMD})
+				}
+				// A warning or a tip written into a statement is fixed by
+				// taking out that sentence and nothing else. In the pilot
+				// the fixer cleared the check by cutting the fact the
+				// warning was about.
+				if m.Kind == MoveWords && repeatChecks[c.Check] {
+					want := voice.StripRepeated(params.Language, current[i].BodyMD)
+					if collapseWS(m.Statement.BodyMD) != collapseWS(want) {
+						return discardf("move %d: %s is fixed by taking out only the sentence the registry entry says, and attaching the entry in the same change if the page does not carry it. The statement then reads: %q", n+1, c.Check, want)
+					}
 				}
 				next, err := statementMove(m, current[i])
 				if err != nil {
