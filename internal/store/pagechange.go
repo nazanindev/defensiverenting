@@ -548,6 +548,13 @@ func (pg *PG) ApplyChange(ctx context.Context, c Change) (ChangeResult, error) {
 		}
 		fails := countFails(after.Findings)
 		better := fails < res.FailsBefore
+		// A statement leaves only to meet a cap, so a removal is judged on
+		// that cap alone. Removing a statement also removes the failures
+		// on it; that is not a reason to keep the cut.
+		removing := slices.ContainsFunc(c.Moves, func(m Move) bool { return m.Kind == MoveRemove })
+		if removing && cutChecks[c.Check] {
+			better = false
+		}
 		if c.Check == CheckTodo {
 			better = true
 		} else if countCheck(after.Findings, c.Check, c.CheckKey) < countCheck(before.Findings, c.Check, c.CheckKey) {

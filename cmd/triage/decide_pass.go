@@ -203,7 +203,16 @@ func passVerdict(ctx context.Context, d passDecision, it passItem, check draftin
 	if passage == "" {
 		return "pass without the passage that supports the claim; left"
 	}
-	if n := len(strings.Fields(passage)); n > flagPassageCap {
+	// The cap keeps a reader from pasting a document back. A passage that
+	// is one of the statement's own stored quotes is already on the page,
+	// so it may run longer (a 156-word statute subsection, 2026-12-06).
+	stored := false
+	for _, c := range it.Citations {
+		if strings.Join(strings.Fields(c.Quote), " ") == strings.Join(strings.Fields(passage), " ") {
+			stored = true
+		}
+	}
+	if n := len(strings.Fields(passage)); n > flagPassageCap && !stored {
 		return fmt.Sprintf("the passage runs %d words, over the %d-word cap; left", n, flagPassageCap)
 	}
 	u := strings.TrimSpace(d.SourceURL)
