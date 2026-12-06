@@ -660,7 +660,7 @@ func TestPageLoop_eachAgentHasOneJob(t *testing.T) {
 	if err := pg.ReaderMayStamp(ctx, page, fixer); err == nil {
 		t.Fatal("the fixer stamped its own page")
 	}
-	if err := pg.ReaderMayStamp(ctx, page, reader); err == nil || !strings.Contains(err.Error(), "to fix") {
+	if err := pg.ReaderMayStamp(ctx, page, reader); err == nil || !strings.Contains(err.Error(), "failing check") {
 		t.Fatalf("err = %v; a failing page is not read yet", err)
 	}
 }

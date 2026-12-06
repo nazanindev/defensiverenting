@@ -881,15 +881,29 @@ func (pg *PG) ReaderMayStamp(ctx context.Context, playbookID int64, token string
 	if a.Role != RoleReader || a.Page != playbookID {
 		return fmt.Errorf("the token is for the %s of page %d, not the reader of page %d", a.Role, a.Page, playbookID)
 	}
-	left, err := pg.openWork(ctx, playbookID)
+	// The reader reads once no check fails. An open to-do does not stop it:
+	// the reader files one for a statement it will not pass, and must still
+	// be able to stamp the others (2026-12-06, the Wyoming pilot page).
+	pa, err := pg.auditPage(ctx, pg.pool, playbookID)
 	if err != nil {
 		return err
 	}
+	left := 0
+	for _, f := range pa.Findings {
+		if counted(f) && !todoFindings[f.Code] {
+			left++
+		}
+	}
 	if left > 0 {
-		return fmt.Errorf("page %d still has %d thing(s) to fix; it is read once nothing fails", playbookID, left)
+		return fmt.Errorf("page %d still has %d failing check(s); it is read once nothing fails", playbookID, left)
 	}
 	return nil
 }
+
+// todoFindings are the gate's findings for an open to-do, on a statement or
+// on the page. They hold a page from publishing. They are not failing
+// checks.
+var todoFindings = map[string]bool{"undecided-item": true, "page-flag": true}
 
 // Pilot is who passed a topic's pilot and when. The zero value is a pilot
 // not passed.

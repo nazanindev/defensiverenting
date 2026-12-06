@@ -1,6 +1,7 @@
 package store_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/nazanindev/defensiverenting/internal/store"
@@ -180,5 +181,20 @@ func TestPageQualityChecks_sharedStatementIsNotHeldToTheSourceTier(t *testing.T)
 	}
 	if !has(other) {
 		t.Error("a legal rule on other guidance alone passed below-tier")
+	}
+}
+
+// The shared statement on pay and benefits reads the same on every page.
+func TestSharedWording(t *testing.T) {
+	old := "Your landlord can take money from your pay or benefits only after winning in court. The court must issue a judgment (the court's final decision) that you owe the debt. If you are sued, do not ignore it. You can lose the case if you do not go to court."
+	want := store.SharedWording(old)
+	if !strings.HasPrefix(want, "In most cases, your landlord can take money from your pay or benefits only after winning in court.") || strings.Contains(want, "do not ignore") {
+		t.Fatalf("wording = %q", want)
+	}
+	if store.SharedWording(want) != want {
+		t.Error("the topic's own wording is not recognised as the shared statement")
+	}
+	if store.SharedWording("Your landlord must return your deposit.") != "" {
+		t.Error("an ordinary statement was taken for a shared one")
 	}
 }

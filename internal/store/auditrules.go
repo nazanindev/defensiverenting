@@ -102,6 +102,7 @@ var shapePartOf = map[string]string{
 	"warning-missing":      PartTips,
 	"warning-in-statement": PartTips,
 	"advice-in-statement":  PartTips,
+	"shared-wording":       PartSize,
 	"note-orphan":          PartTips,
 	"note-misplaced":       PartTips,
 	"over-statements":      PartSize,
@@ -242,6 +243,12 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 			!slices.Contains(voice.SaidOnceKinds(in.Language, s.Body), "award") {
 			add(AuditWarnings, "warning-missing", i+1, false,
 				fmt.Sprintf("statement %d says the landlord can owe the renter money and the page never says it is not automatic: attach the award note", i+1))
+		}
+		// The shared statements read the same on every page (the shape's
+		// order rule). The topic's wording is held here.
+		if want := sharedWording(s); want != "" && collapseWS(s.Body) != want {
+			add(AuditShape, "shared-wording", i+1, false,
+				fmt.Sprintf("statement %d is a statement every page shares, and it does not read as the topic words it. Use these words: %q", i+1, want))
 		}
 		// A12, for every warning (2026-12-05): a warning is a page note,
 		// never a sentence. The shared statements are held to it too: the
@@ -540,6 +547,32 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 // awardOwedRe is money a court makes the landlord pay the renter, in the
 // words the lint's award rule does not know.
 var awardOwedRe = regexp.MustCompile(`(?i)\b(court|judge) can (order|make) your landlord (to )?pay|\borders your landlord to pay\b|\bmust pay you\b|\bcan owe you\b|\bowes you (your|up to|\d)|\byou can (also )?(recover|ask for \d+ times)\b|\bmoney you may recover\b|\bcan be taken to court for the harm\b|\b(court|judge|it) (may|can) (also )?award\b|\baward (you )?(costs|money|damages)\b|\bcourt[^.]*\bmust refund\b`)
+
+// payAndBenefits is the wording of the shared statement on pay and
+// benefits. 2026-12-06: "In most cases" was added, because the CFPB quote
+// behind it says most creditors, and the sentences that repeated the court
+// papers tip were cut.
+const payAndBenefits = "In most cases, your landlord can take money from your pay or benefits only after winning in court. The court must issue a judgment (the court's final decision) that you owe the debt."
+
+var payAndBenefitsRe = regexp.MustCompile(`(?i)\bpay or benefits\b`)
+
+// sharedWording returns the words a shared statement must read, or "" for
+// a statement that is not one of them.
+func sharedWording(s AuditStatement) string {
+	if sharedStatement(s.Citations) && payAndBenefitsRe.MatchString(s.Body) {
+		return payAndBenefits
+	}
+	return ""
+}
+
+// SharedWording is sharedWording for a statement as a save carries it: the
+// words a words move must bring when it fixes shared-wording.
+func SharedWording(body string) string {
+	if payAndBenefitsRe.MatchString(body) {
+		return payAndBenefits
+	}
+	return ""
+}
 
 // repeatsAdvice returns the sentence of a statement that says what a
 // registry entry says, or "". It is a word-level test and a strict one: a

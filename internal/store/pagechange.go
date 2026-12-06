@@ -333,6 +333,12 @@ func (pg *PG) ApplyChange(ctx context.Context, c Change) (ChangeResult, error) {
 				// taking out that sentence and nothing else. In the pilot
 				// the fixer cleared the check by cutting the fact the
 				// warning was about.
+				// A shared statement takes the topic's words exactly.
+				if m.Kind == MoveWords && c.Check == "shared-wording" {
+					if want := SharedWording(current[i].BodyMD); collapseWS(m.Statement.BodyMD) != want {
+						return discardf("move %d: shared-wording is fixed by these words exactly: %q", n+1, want)
+					}
+				}
 				if m.Kind == MoveWords && repeatChecks[c.Check] {
 					want := voice.StripRepeated(params.Language, current[i].BodyMD)
 					if collapseWS(m.Statement.BodyMD) != collapseWS(want) {
