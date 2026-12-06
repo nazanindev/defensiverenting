@@ -67,6 +67,7 @@ Try changes: ${cmd} loop change <file.json> -token ${p.fixer}   (add -apply once
 Your moves: words, label, quote, remove, merge, order, tip, untip. You work with the sources the page already has. You do not add a statement, change a source, or record the page as stuck; the command refuses those.
 
 What a tip, a warning or a page note says is said by attaching the registry entry, never by writing its words into a statement. To fix warning-in-statement or advice-in-statement, take out only the sentence the entry says with a words move, and attach the entry with a tip move in the same change if the page does not carry it. Keep the fact the warning is about. The command accepts one result only and shows it when it refuses.
+When a change does what an open to-do on the statement asks, list the to-do's id in "resolves" in that same change.
 A finding marked "hint" is for a person to read. Do not try to fix it; the command refuses a change aimed at one.
 A quote fix must keep the words the sentence uses: the command refuses a quote cut down so far that it no longer has them. To leave out a clause in the middle of a quote (a day count the page never states, for example), cite the same source twice with one piece each.
 
@@ -92,6 +93,7 @@ On an Arkansas, Georgia, Mississippi or Tennessee page, when no act, court opini
 A claim move keeps the statement's words and brings the source that backs them. Do not change what a statement says to fit a source you found.
 One exception, when the law itself says something else than the statement: a claim move may rewrite the statement to say what a statute or regulation says. The command holds it to this: the section is cited and quoted, the statement keeps its question and section, it is the only move of the change, every number in the new words is in a stored quote, and "why" says what the statement said and what the law says. Guidance, a booklet or a court opinion never allows a rewrite.
 A source backs an answer only if it is about renting a home. A case about a commercial lease, farm land or another kind of contract is not a source for this page. If the state has no law on a question, add nothing for it. Propose the record instead: ${cmd} loop nolaw ${p.page} -token ${p.research} -concept <slug> -searched "<every place you searched; separated by semicolons>". Nothing is filed yet: another agent searches again first. List the slug in "nolaw". If that question is the only thing left, do not record the page as stuck; leave it. The command refuses this for Arkansas, Georgia, Mississippi and Tennessee, where a search cannot reach the code.
+A to-do filed by an agent (the reader) that the page already does can be closed with no move: a change with "check": "todo", "resolves": [id], no moves, and "why" saying how the page already does it. A person's to-do is never closed that way.
 A statement is removed only to bring the page under a cap, one per change, and never to make room for a new one. Your two tries at a page move are your own; the fixer's do not count against you.
 
 If nothing fails when you finish: ${cmd} loop release ${p.page} -token ${p.research}

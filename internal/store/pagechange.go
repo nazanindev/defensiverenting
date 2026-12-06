@@ -170,8 +170,15 @@ func (pg *PG) ApplyChange(ctx context.Context, c Change) (ChangeResult, error) {
 	if c.Check == "" {
 		return res, errors.New("a change names the failing check it fixes, or \"todo\"")
 	}
-	if len(c.Moves) == 0 {
+	// A to-do an agent filed can be closed with no move when the page
+	// already does what it asks (the reader's to-do on a statement that a
+	// later check fix reworded). A person's to-do is never closed this way.
+	closing := len(c.Moves) == 0 && c.Check == CheckTodo && len(c.Resolves) > 0 && len(c.ResolvesFlags) == 0
+	if len(c.Moves) == 0 && !closing {
 		return res, errors.New("a change has at least one move")
+	}
+	if closing && (c.Role != RoleResearch || strings.TrimSpace(c.Why) == "") {
+		return res, errors.New("a to-do is closed with no move only by the research agent, and \"why\" says how the page already does it")
 	}
 	switch c.Role {
 	case RoleResearch:
@@ -447,9 +454,34 @@ func (pg *PG) ApplyChange(ctx context.Context, c Change) (ChangeResult, error) {
 				return discardErr(err)
 			}
 		}
-		params.Statements = current
-		if err := authorUpdatePlaybookTx(ctx, tx, params); err != nil {
-			return discardErr(err)
+		if closing {
+			var byPerson []string
+			rows, err := tx.Query(ctx, `SELECT proposed_by FROM statement_proposals WHERE id = ANY($1)`, c.Resolves)
+			if err != nil {
+				return err
+			}
+			for rows.Next() {
+				var by string
+				if err := rows.Scan(&by); err != nil {
+					rows.Close()
+					return err
+				}
+				if isReviewer(by) {
+					byPerson = append(byPerson, by)
+				}
+			}
+			rows.Close()
+			if err := rows.Err(); err != nil {
+				return err
+			}
+			if len(byPerson) > 0 {
+				return discardf("a to-do filed by a person (%s) is done by a change or closed by a person, not closed by the loop", strings.Join(byPerson, ", "))
+			}
+		} else {
+			params.Statements = current
+			if err := authorUpdatePlaybookTx(ctx, tx, params); err != nil {
+				return discardErr(err)
+			}
 		}
 		if len(tips) > 0 {
 			if err := setPageAdviceTx(ctx, tx, tips, c.By); err != nil {
@@ -584,6 +616,14 @@ type execer interface {
 }
 
 func recordSteps(ctx context.Context, q execer, changeID int64, c Change, kept bool, why string) error {
+	if len(c.Moves) == 0 {
+		// A to-do closed with no move still leaves its record.
+		_, err := q.Exec(ctx, `
+			INSERT INTO page_steps (change_id, playbook_id, kind, check_code, kept, why, made_by, role)
+			VALUES ($1, $2, 'close', $3, $4, $5, $6, $7)`,
+			changeID, c.PlaybookID, c.Check, kept, strings.TrimSpace(why), c.By, c.Role)
+		return err
+	}
 	for _, m := range c.Moves {
 		var key any
 		if k := normKey(m.Key); k != "" {
@@ -903,7 +943,10 @@ func addedFindings(before, after []AuditFinding) []AuditFinding {
 	}
 	var out []AuditFinding
 	for _, f := range after {
-		if !counted(f) {
+		// An open to-do is one finding that names every statement with
+		// one, keyed by the first. Closing the first re-keys it; that is
+		// not a new failure, and no change can add a to-do.
+		if !counted(f) || todoFindings[f.Code] {
 			continue
 		}
 		if had[id(f)] > 0 {

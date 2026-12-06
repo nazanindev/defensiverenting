@@ -993,3 +993,49 @@ func TestPageLoop_newActReopensAConfirmedCodeQuote(t *testing.T) {
 		t.Fatalf("state = %s; the person read it again", state())
 	}
 }
+
+// A to-do an agent filed can be closed with no move when the page already
+// does what it asks. A person's to-do cannot.
+func TestPageLoop_agentToDoClosesWithNoMove(t *testing.T) {
+	pg, page, keys, _ := loopPage(t)
+	ctx := context.Background()
+	file := func(key, note, by string) int64 {
+		t.Helper()
+		if _, err := pg.FileReviewerNote(ctx, page, key, note, by); err != nil {
+			t.Fatal(err)
+		}
+		var id int64
+		if err := pg.Pool().QueryRow(ctx, `
+			SELECT id FROM statement_proposals WHERE statement_key = $1::uuid AND proposed_by = $2 AND status = 'pending'
+			ORDER BY id DESC LIMIT 1`, key, by).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	mine := file(keys[0], "The quote says most, the sentence has no hedge.", store.ActorReviewAgent)
+	hers := file(keys[2], "Say this in fewer words.", "Tester")
+	closeIt := func(id int64, role, why string) (store.ChangeResult, error) {
+		return pg.ApplyChange(ctx, store.Change{PlaybookID: page, Check: store.CheckTodo, Resolves: []int64{id},
+			By: store.ActorPageLoop, Session: "test-run", Role: role, Why: why})
+	}
+	if _, err := closeIt(mine, store.RoleFixer, "Already reworded."); err == nil {
+		t.Fatal("the fixer closed a to-do with no move")
+	}
+	if _, err := closeIt(mine, store.RoleResearch, ""); err == nil {
+		t.Fatal("a to-do was closed with no reason")
+	}
+	res, err := closeIt(hers, store.RoleResearch, "Already short.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Kept || !strings.Contains(res.Why, "filed by a person") {
+		t.Fatalf("kept=%v why=%q; a person's to-do is not closed by the loop", res.Kept, res.Why)
+	}
+	res, err = closeIt(mine, store.RoleResearch, "The statement now opens In most cases.")
+	if err != nil || !res.Kept {
+		t.Fatalf("kept=%v why=%q err=%v", res.Kept, res.Why, err)
+	}
+	if got := bodies(t, pg, page); len(got) != 3 || got[0] != loopLocked {
+		t.Errorf("page = %q; closing a to-do changes nothing on the page", got)
+	}
+}
