@@ -30,6 +30,7 @@ import (
 	"time"
 
 	dbpkg "github.com/nazanindev/defensiverenting/db"
+	"github.com/nazanindev/defensiverenting/internal/codewatch"
 	"github.com/nazanindev/defensiverenting/internal/discover"
 	"github.com/nazanindev/defensiverenting/internal/draftagent"
 	"github.com/nazanindev/defensiverenting/internal/drafting"
@@ -988,6 +989,17 @@ func (s *srv) checkSources(w http.ResponseWriter, r *http.Request) {
 	}
 	go func() {
 		defer s.jobs.done(key)
+		// The states whose code only a person can read (ADR-038 D7): their
+		// legislatures' new acts are read first. It is quick, and it does
+		// not depend on the source check that follows.
+		acts, err := codewatch.Run(context.Background(), s.pg, codewatch.Web{Raw: drafting.FetchRaw, Text: drafting.TextOf}, time.Now(), func(format string, a ...any) {
+			s.log.Info("codewatch", slog.String("msg", fmt.Sprintf(format, a...)))
+		})
+		if err != nil {
+			s.log.Error("codewatch failed", slog.Any("err", err))
+		} else {
+			s.log.Info("codewatch done", slog.Int("states", acts.States), slog.Int("new_acts", acts.New), slog.Int("failed", acts.Failed))
+		}
 		res, err := sourcecheck.Run(context.Background(), s.pg, drafting.FetchExtract, func(format string, a ...any) {
 			s.log.Info("sourcecheck", slog.String("msg", fmt.Sprintf(format, a...)))
 		})
