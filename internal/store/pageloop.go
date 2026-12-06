@@ -618,10 +618,17 @@ func loadDiffStatements(ctx context.Context, q rowQuerier, ids []int64) (map[int
 
 // PilotPlaces is the three states every topic is tried on first (D11): one
 // with a lot of law, one with little, one with no free copy of its code.
-var PilotPlaces = []string{"california", "wyoming", "tennessee"}
+var PilotPlaces = []string{"california", "wyoming", "ohio"}
 
 // maxClaims is how many pages one run may hold at once.
 const maxClaims = 5
+
+// ErrSetAside reports a page in a state the loop leaves for its own batch.
+var ErrSetAside = errors.New("set aside")
+
+// CodeStatesOpen lets a run claim pages in the states whose code only a
+// person can read. A run sets it on purpose; it is off otherwise.
+var CodeStatesOpen = false
 
 // ErrPilotNotPassed is returned for a claim outside the pilot states on a
 // topic whose pilot no person has passed.
@@ -640,16 +647,25 @@ func claimWindow() string { return fmt.Sprintf("%d seconds", int(claimTTL.Second
 // asked of the live page too, before a revision is opened for it.
 func claimAllowed(ctx context.Context, q oneRower, playbookID int64, session string) error {
 	var topicID, placeID int64
-	var place string
+	var place, state string
 	err := q.QueryRow(ctx, `
-		SELECT pb.topic_id, pb.jurisdiction_id, j.slug
+		SELECT pb.topic_id, pb.jurisdiction_id, j.slug,
+		       CASE WHEN j.kind = 'city' THEN COALESCE(p.slug, '') ELSE j.slug END
 		FROM playbooks pb JOIN jurisdictions j ON j.id = pb.jurisdiction_id
-		WHERE pb.id = $1`, playbookID).Scan(&topicID, &placeID, &place)
+		LEFT JOIN jurisdictions p ON p.id = j.parent_id
+		WHERE pb.id = $1`, playbookID).Scan(&topicID, &placeID, &place, &state)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
 	}
 	if err != nil {
 		return err
+	}
+	// The four states whose code only a person can read are set aside
+	// (2026-12-06). Their pages were written from booklets and need
+	// rewriting more than fixing, and each one ends waiting on a person.
+	// They run as their own batch, opened on purpose.
+	if PersonReadCode(state) != "" && !CodeStatesOpen {
+		return fmt.Errorf("%w: %s is set aside with the other states whose code only a person can read; they run as their own batch (open it with -code-states)", ErrSetAside, place)
 	}
 	if !slices.Contains(PilotPlaces, place) {
 		var passed bool

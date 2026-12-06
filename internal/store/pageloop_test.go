@@ -1039,3 +1039,39 @@ func TestPageLoop_agentToDoClosesWithNoMove(t *testing.T) {
 		t.Errorf("page = %q; closing a to-do changes nothing on the page", got)
 	}
 }
+
+// The states whose code only a person can read are set aside. A run takes
+// their pages only when it opens them on purpose.
+func TestPageLoop_codeStatesAreSetAside(t *testing.T) {
+	pg, _, tID := revisionFixture(t)
+	ctx := context.Background()
+	var jID int64
+	if err := pg.Pool().QueryRow(ctx, `SELECT id FROM jurisdictions WHERE slug = 'tennessee'`).Scan(&jID); err != nil {
+		t.Skip("no Tennessee in this database")
+	}
+	src, err := pg.UpsertSource(ctx, store.UpsertSourceParams{URL: "https://example.gov/law-" + t.Name(), Publisher: "Example", Kind: "statute"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := pg.IngestPlaybook(ctx, store.IngestPlaybookParams{
+		JurisdictionID: jID, TopicID: tID, Language: "en", Slug: "slug-" + t.Name(),
+		Title: "How do I get my deposit back?", IntroMD: "intro", Status: "draft", UpdatedBy: store.ActorDraftingAgent,
+		Statements: []store.IngestStatementParams{{BodyMD: loopLocked, Language: "en",
+			Sources: []store.IngestCitationParams{{SourceID: src.ID, Locator: "§ 1", Quote: "verbatim", CheckedNow: true, CheckedBy: "test"}}}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var page int64
+	if err := pg.Pool().QueryRow(ctx, `SELECT id FROM playbooks WHERE jurisdiction_id=$1 AND topic_id=$2 AND status='draft'`, jID, tID).Scan(&page); err != nil {
+		t.Fatal(err)
+	}
+	passPilot(t, pg, page)
+	if err := pg.ClaimPage(ctx, page, "test-run"); !errors.Is(err, store.ErrSetAside) {
+		t.Fatalf("err = %v; a Tennessee page is set aside", err)
+	}
+	store.CodeStatesOpen = true
+	defer func() { store.CodeStatesOpen = false }()
+	if err := pg.ClaimPage(ctx, page, "test-run"); err != nil {
+		t.Fatalf("a run that opened the code states was refused: %v", err)
+	}
+}

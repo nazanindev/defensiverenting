@@ -333,10 +333,12 @@ func loopPage(ctx context.Context, pg *store.PG, args []string) {
 func loopClaim(ctx context.Context, pg *store.PG, args []string) {
 	fs := flag.NewFlagSet("loop claim", flag.ExitOnError)
 	session := fs.String("session", "", "the name of this run")
+	codeStates := fs.Bool("code-states", false, "also take pages in Arkansas, Georgia, Mississippi and Tennessee, which are set aside for their own batch")
 	id := idAndFlags(fs, args)
 	if *session == "" {
 		fatal(errors.New("loop claim: -session names this run"))
 	}
+	store.CodeStatesOpen = *codeStates
 	draft, err := claimDraft(ctx, pg, id, *session)
 	if err != nil {
 		fatal(err)
@@ -399,6 +401,7 @@ func loopStart(ctx context.Context, pg *store.PG, args []string) {
 	topic := args[0]
 	fs := flag.NewFlagSet("loop start", flag.ExitOnError)
 	session := fs.String("session", "", "the name of this run")
+	codeStates := fs.Bool("code-states", false, "also take pages in Arkansas, Georgia, Mississippi and Tennessee, which are set aside for their own batch")
 	pilot := fs.Bool("pilot", false, "only the three pilot states")
 	place := fs.String("place", "", "only these places, comma separated slugs")
 	if err := fs.Parse(args[1:]); err != nil {
@@ -407,6 +410,7 @@ func loopStart(ctx context.Context, pg *store.PG, args []string) {
 	if *session == "" {
 		fatal(errors.New("loop start: -session names this run"))
 	}
+	store.CodeStatesOpen = *codeStates
 	pages, err := pg.TopicPages(ctx, topic)
 	if err != nil {
 		fatal(err)
@@ -430,6 +434,9 @@ func loopStart(ctx context.Context, pg *store.PG, args []string) {
 		draft, err := claimDraft(ctx, pg, p.PageID, *session)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "%s: not taken: %v\n", p.Place, err)
+			if errors.Is(err, store.ErrSetAside) {
+				continue
+			}
 			if strings.Contains(err.Error(), "already holds") {
 				break
 			}

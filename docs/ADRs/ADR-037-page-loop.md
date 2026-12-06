@@ -95,9 +95,11 @@ The title pattern, section headings, order within a section, notes at the top of
 - A page carries a claim while a session works it, and a last-worked line: when, and how many changes were kept and discarded.
 - The checks must be the same build in the session and on the server. A check change is deployed before a run.
 
-### D11. The pilot is California, Wyoming and Tennessee
+### D11. The pilot is California, Wyoming and Ohio
 
-One state with detailed law, one with thin law, one with no free official code. The same three for every topic. This closes the open question in ADR-035. If a topic comes back with many stuck pages after a clean pilot, one of the three is swapped for that topic.
+One state with detailed law, one with thin law, one ordinary state: California, Wyoming and Ohio. The same three for every topic.
+
+Until 2026-12-06 the third was Tennessee, as the state with no free official code. The pilot on breaking a lease showed that those states are not a test of the common case: their pages were written from booklets and need rewriting, and each ends waiting on a person's read (ADR-038). Arkansas, Georgia, Mississippi and Tennessee are now set aside. A claim there is refused unless the run opens them with `-code-states`, and they run as their own batch after the ordinary states. This closes the open question in ADR-035. If a topic comes back with many stuck pages after a clean pilot, one of the three is swapped for that topic.
 
 ### D12. The rules of a run are in the commands
 

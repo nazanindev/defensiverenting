@@ -28,7 +28,7 @@ The main session does three things. It does not fix pages itself.
 
 ## Order for a topic
 
-1. **Pilot**: California, Wyoming, Tennessee, worked to ready or stuck.
+1. **Pilot**: California, Wyoming, Ohio, worked to ready or stuck. Arkansas, Georgia, Mississippi and Tennessee are set aside: `loop start` skips them unless it is run with `-code-states`, and they run as their own batch after the ordinary states.
 2. **Stop.** A person reads the three pages in the authoring app at `/topics/<topic>`. Problems with a page come back as to-dos. Problems with the shape come back as shape proposals, and become a shape or check change in a session. Rerun the pilot after a change.
 3. **A person passes the pilot** on the topic's screen. Until then a claim on any other place is refused. No command passes a pilot.
 4. **The rest**, five pages a run. A second claim in a state is refused: agents on one state share a source site.
