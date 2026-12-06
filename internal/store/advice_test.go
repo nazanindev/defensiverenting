@@ -55,10 +55,16 @@ func TestAdvice_registryIsSeededAndBacked(t *testing.T) {
 			t.Errorf("%s is a plain habit and needs no source", s)
 		}
 	}
-	for _, s := range []string{"leave-risk-owe", "answer-court-papers", "show-your-proof", "award-win-and-pays"} {
+	for _, s := range []string{"leave-risk-owe", "answer-court-papers", "show-your-proof"} {
 		if bySlug[s].SiteVoice {
 			t.Errorf("%s states a consequence that varies by state and must be backed", s)
 		}
+	}
+	// 2026-12-05: the court money note only speaks where a page already
+	// names an award, and what it says is true in every state. It needs no
+	// state quote, so a page in any state can carry it.
+	if !bySlug["award-win-and-pays"].SiteVoice {
+		t.Error("award-win-and-pays shows on every page that references it, with or without a state quote")
 	}
 	// A10: the condemnation risk is the same in every state, so the warning
 	// shows everywhere and a state's quote is only the chip.

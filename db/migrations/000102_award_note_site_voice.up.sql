@@ -1,0 +1,16 @@
+-- The court money note says: where a page says a court can award you money,
+-- you get it only if you win your case and your landlord pays. That is true
+-- in every state. It only speaks where the page already names an award, so
+-- it claims nothing about which states have one.
+--
+-- Until now the note needed a government or nonprofit quote from the
+-- page's own state (ADR-016 A1, option B). A page in a state with no such
+-- quote could not carry it, so the line stayed inside a statement instead
+-- (the Wyoming breaking-a-lease page, 2026-12-05). Decided 2026-12-05: the
+-- rule is loosened for this note. It is site voice, like the inspector
+-- warning (000081): it shows on every page that references it, and a
+-- state's own quote still shows as the source where one exists.
+--
+-- The withholding note stays per state: withholding rent is legal in some
+-- states and not in others.
+UPDATE advice SET site_voice = true WHERE slug = 'award-win-and-pays';

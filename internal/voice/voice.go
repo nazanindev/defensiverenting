@@ -696,6 +696,9 @@ var repeatedOnce = map[string]*regexp.Regexp{
 	"award":         regexp.MustCompile(`(?i)[^.]*\byou get this money only if you win\b[^.]*\.`),
 	"condemn":       regexp.MustCompile(`(?i)[^.]*\b(an )?inspector can condemn the home\b[^.]*\.`),
 	"keep-a-record": regexp.MustCompile(`(?i)[^.]*\bsave texts and emails\b[^.]*\.`),
+	// The shared pay-and-benefits statement ended with the court papers
+	// tip in other words, and then carried the tip (2026-12-05).
+	"answer-court-papers": regexp.MustCompile(`(?i)[^.]*\bif you are sued, do not ignore it\b[^.]*\.(\s*You can lose the case if you do not go to court\.)?`),
 }
 
 // SaidOnceKinds reports the risks a statement already warns of in the

@@ -244,29 +244,24 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 				fmt.Sprintf("statement %d says the landlord can owe the renter money and the page never says it is not automatic: attach the award note", i+1))
 		}
 		// A12, for every warning (2026-12-05): a warning is a page note,
-		// never a sentence. The shared statements are left out: their words
-		// are the same on every page and no page can change them.
-		shared := sharedStatement(s.Citations)
+		// never a sentence. The shared statements are held to it too: the
+		// fix is the same words on every page, made page by page.
 		said := map[string]bool{}
-		if !shared {
-			for _, k := range voice.SaidOnceKinds(in.Language, s.Body) {
-				said[k] = true
-				add(AuditWarnings, "warning-in-statement", i+1, false,
-					fmt.Sprintf("statement %d says the %q warning as a sentence: take the sentence out and attach the page note", i+1, k))
-			}
+		for _, k := range voice.SaidOnceKinds(in.Language, s.Body) {
+			said[k] = true
+			add(AuditWarnings, "warning-in-statement", i+1, false,
+				fmt.Sprintf("statement %d says the %q warning as a sentence: take the sentence out and attach the page note", i+1, k))
 		}
 		// The same rule for every tip and note the topic uses: what the
 		// registry says is said by attaching the entry, not by writing its
 		// words into a statement.
 		tipSaid := map[string]bool{}
-		if !shared {
-			for _, slug := range voice.RepeatedTips(in.Language, s.Body) {
-				tipSaid[slug] = true
-				add(AuditWarnings, "advice-in-statement", i+1, false,
-					fmt.Sprintf("statement %d says what the tip %q says: take the sentence out and attach the tip", i+1, slug))
-			}
+		for _, slug := range voice.RepeatedTips(in.Language, s.Body) {
+			tipSaid[slug] = true
+			add(AuditWarnings, "advice-in-statement", i+1, false,
+				fmt.Sprintf("statement %d says what the tip %q says: take the sentence out and attach the tip", i+1, slug))
 		}
-		if !shared && in.Shape != nil {
+		if in.Shape != nil {
 			for _, a := range in.Shape.Advice {
 				if tipSaid[a.Slug] {
 					continue
