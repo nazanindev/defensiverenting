@@ -128,7 +128,7 @@ A rule an agent could skip is enforced by the command, not written in the skill.
 | Each job has its own tries | The two tries at a page move are counted per job. Once the tries at a cut are used, the cuts-first rule yields. |
 | The order and the models | The run is a script (`.claude/workflows/page-loop.js`): for each page a fixer on Sonnet, then a research agent if work is left, then a reader if nothing fails. The session does not choose. |
 
-The gate is one step for an agent and three stages inside (2026-12-06): who is asking, is the change well formed, and did the page get better, with the fix each check accepts looked up between the last two. Each rule is one named entry in `internal/store/looprules.go`: a name, a sentence a person can read, and the code that holds it. The authoring app prints the whole list from there at `/loop`, so the page cannot go stale. Adding a rule means adding an entry; the gate does not change.
+The gate is one step for an agent and three stages inside (2026-12-06): who is asking, is the change well formed, and did the page get better, with the fix each check accepts looked up between the last two. Each rule is one named entry in `internal/store/looprules.go`: a name, a sentence a person can read, and the code that holds it. Adding a rule means adding an entry; the gate does not change.
 
 `triage loop start` takes the pages and gives out the tokens. Its output is the script's input.
 

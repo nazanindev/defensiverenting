@@ -57,39 +57,6 @@ func (s *srv) board(r *http.Request) ([]store.TopicCount, error) {
 	return board, nil
 }
 
-// loopStageView is one stage of the loop with its rules, as the code holds
-// them.
-type loopStageView struct {
-	store.LoopStage
-	// InGate marks a stage inside the change command.
-	InGate bool
-	Rules  []store.LoopRule
-}
-
-type loopRulesView struct {
-	Actor  string
-	Total  int
-	Stages []loopStageView
-}
-
-// loopRules shows the page loop: its stages and every rule each one
-// holds. Nothing here is written by hand; the list comes from the code
-// that enforces it (store.LoopRules).
-func (s *srv) loopRules(w http.ResponseWriter, r *http.Request) {
-	rules := store.LoopRules()
-	v := loopRulesView{Actor: actor(r), Total: len(rules)}
-	for _, st := range store.LoopStages {
-		sv := loopStageView{LoopStage: st, InGate: st.Key != store.StageRun && st.Key != store.StageRead}
-		for _, rule := range rules {
-			if rule.Stage == st.Key {
-				sv.Rules = append(sv.Rules, rule)
-			}
-		}
-		v.Stages = append(v.Stages, sv)
-	}
-	s.render(w, "loop.html", v)
-}
-
 func (s *srv) topics(w http.ResponseWriter, r *http.Request) {
 	board, err := s.board(r)
 	if err != nil {

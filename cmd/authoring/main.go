@@ -275,7 +275,6 @@ func main() {
 	mux.HandleFunc("POST /queue/{id}/reject", s.rejectProposal)
 	mux.HandleFunc("POST /queue/{id}/snooze", s.snoozeProposal)
 	mux.HandleFunc("GET /topics", s.topics)
-	mux.HandleFunc("GET /loop", s.loopRules)
 	mux.HandleFunc("GET /topics/{slug}", s.topic)
 	mux.HandleFunc("POST /topics/{slug}/publish", s.topicPublish)
 	mux.HandleFunc("POST /topics/{slug}/propose", s.topicPropose)
