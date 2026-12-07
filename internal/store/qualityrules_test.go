@@ -227,3 +227,25 @@ func TestSourceInText(t *testing.T) {
 		t.Error("a plain statement failed")
 	}
 }
+
+// Every rule of the loop has a name, a sentence and a stage the app knows.
+func TestLoopRules_everyRuleIsNamedAndStaged(t *testing.T) {
+	stages := map[string]bool{}
+	for _, st := range store.LoopStages {
+		stages[st.Key] = true
+	}
+	seen := map[string]bool{}
+	rules := store.LoopRules()
+	if len(rules) < 30 {
+		t.Fatalf("%d rules listed; the gate holds more than that", len(rules))
+	}
+	for _, r := range rules {
+		if r.Name == "" || r.Says == "" || !stages[r.Stage] {
+			t.Errorf("rule %+v needs a name, a sentence and a known stage", r)
+		}
+		if seen[r.Name] {
+			t.Errorf("two rules are named %q", r.Name)
+		}
+		seen[r.Name] = true
+	}
+}

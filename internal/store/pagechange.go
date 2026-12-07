@@ -12,8 +12,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
-
-	"github.com/nazanindev/defensiverenting/internal/voice"
 )
 
 // The page loop's one write (ADR-037 D2 to D4). An agent hands in a change:
@@ -75,10 +73,6 @@ type Move struct {
 
 // sizeChecks are the page checks a cut or a merge fixes.
 var sizeChecks = map[string]bool{"over-statements": true, "over-words": true}
-
-// repeatChecks are the checks for a registry entry's words written into a
-// statement.
-var repeatChecks = map[string]bool{"warning-in-statement": true, "advice-in-statement": true}
 
 // cutChecks are the checks a removal may name: the page is over one of its
 // caps. A statement never leaves the page to clear a check on itself, since
@@ -164,143 +158,55 @@ var ErrPageClaimed = errors.New("the page is claimed by another run")
 func (pg *PG) ApplyChange(ctx context.Context, c Change) (ChangeResult, error) {
 	var res ChangeResult
 	c.By, c.Check, c.CheckKey = strings.TrimSpace(c.By), strings.TrimSpace(c.Check), normKey(c.CheckKey)
-	if c.By == "" {
-		return res, errors.New("a change names who made it")
-	}
-	if c.Check == "" {
-		return res, errors.New("a change names the failing check it fixes, or \"todo\"")
-	}
 	// A to-do an agent filed can be closed with no move when the page
-	// already does what it asks (the reader's to-do on a statement that a
-	// later check fix reworded). A person's to-do is never closed this way.
+	// already does what it asks.
 	closing := len(c.Moves) == 0 && c.Check == CheckTodo && len(c.Resolves) > 0 && len(c.ResolvesFlags) == 0
-	if len(c.Moves) == 0 && !closing {
-		return res, errors.New("a change has at least one move")
-	}
-	if closing && (c.Role != RoleResearch || strings.TrimSpace(c.Why) == "") {
-		return res, errors.New("a to-do is closed with no move only by the research agent, and \"why\" says how the page already does it")
-	}
-	switch c.Role {
-	case RoleResearch:
-	case RoleFixer:
-		// A new source is research (D12): the fixer works with the sources
-		// the page has.
-		for _, m := range c.Moves {
-			if m.Kind == MoveClaim || m.Kind == MoveAdd {
-				return res, fmt.Errorf("the fixer does not make a %s move; a new source goes to the research agent, so return what is missing to the run", m.Kind)
-			}
+
+	// Stage one: who is asking. Nothing has been read yet.
+	for _, r := range whoRules {
+		if err := r.check(c, closing); err != nil {
+			return res, err
 		}
-	default:
-		return res, errors.New("a change comes from the fixer or the research agent")
-	}
-	removes := 0
-	for _, m := range c.Moves {
-		if m.Kind == MoveRemove {
-			removes++
-		}
-	}
-	if removes > 0 && c.Check != CheckTodo && !cutChecks[c.Check] {
-		return res, fmt.Errorf("a statement is removed only to bring the page under a cap (%s) or to do a to-do; a statement that fails %s is fixed, or the page is recorded as stuck", cutCheckList(), c.Check)
-	}
-	if removes > 1 {
-		return res, errors.New("a change removes one statement; the page is judged again before the next one goes")
 	}
 	if err := pg.pool.QueryRow(ctx, `SELECT nextval('page_change_seq')`).Scan(&res.ChangeID); err != nil {
 		return res, err
 	}
 
 	err := pgx.BeginTxFunc(ctx, pg.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
-		var status, claimedBy string
-		var claimedAt, retryAt *time.Time
+		g := &gate{ctx: ctx, tx: tx, c: c, closing: closing}
 		err := tx.QueryRow(ctx, `
 			SELECT pb.status, COALESCE(w.claimed_by, ''), w.claimed_at, w.retry_at
 			FROM playbooks pb LEFT JOIN page_work w ON w.playbook_id = pb.id
-			WHERE pb.id = $1 FOR UPDATE OF pb`, c.PlaybookID).Scan(&status, &claimedBy, &claimedAt, &retryAt)
+			WHERE pb.id = $1 FOR UPDATE OF pb`, c.PlaybookID).Scan(&g.status, &g.claimedBy, &g.claimedAt, &g.retryAt)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
 		if err != nil {
 			return err
 		}
-		if status != "draft" {
-			return fmt.Errorf("page %d is %s; the loop changes drafts only, open a revision first", c.PlaybookID, status)
-		}
-		live := claimedBy != "" && claimedAt != nil && time.Since(*claimedAt) < claimTTL
-		if live && claimedBy != c.Session {
-			return fmt.Errorf("%w: %s", ErrPageClaimed, claimedBy)
-		}
-		// A change comes only from the run that holds the page, so every
-		// rule of a claim (the pilot, one run in a state) holds for it too.
-		if !live || c.Session == "" {
-			return fmt.Errorf("page %d is not claimed by this run; claim it first", c.PlaybookID)
-		}
 
+		// Stage two: is the change well formed. The page is read; nothing
+		// is written. The first two rules need no reading of the page, and
+		// run before it.
+		for _, r := range formRules[:2] {
+			if err := r.check(g); err != nil {
+				return err
+			}
+		}
 		before, err := pg.auditPage(ctx, tx, c.PlaybookID)
 		if err != nil {
 			return err
 		}
+		g.before = before
 		res.FailsBefore = countFails(before.Findings)
 		res.FailsAfter = res.FailsBefore
-		todos, err := openTodoKeys(ctx, tx, c.PlaybookID)
-		if err != nil {
+		if g.todos, err = openTodoKeys(ctx, tx, c.PlaybookID); err != nil {
 			return err
 		}
-		if c.Check == CheckTodo {
-			if len(c.Resolves) == 0 && len(c.ResolvesFlags) == 0 {
-				return discardf("a to-do change names the to-dos it does")
-			}
-		} else if countCheck(before.Findings, c.Check, c.CheckKey) == 0 {
-			return discardf("check %s does not fail here%s; read the page's failing checks again", c.Check, onKey(c.CheckKey))
-		} else if !slices.ContainsFunc(before.Findings, func(f AuditFinding) bool {
-			return f.Code == c.Check && (c.CheckKey == "" || f.Key == c.CheckKey) && counted(f)
-		}) {
-			// A hint is for a person to read. In the pilots the fixer cut a
-			// quote down to clear one, and broke what the quote backed.
-			return discardf("check %s is a hint here%s, not a failing check; a hint is left for a person", c.Check, onKey(c.CheckKey))
-		}
-
-		// A page move gets two tries per check and per job (D4): the research
-		// agent's tries are its own, so a cut the fixer could not make is
-		// still open to it.
-		triesUsed := func(check string) (int, error) {
-			var used int
-			err := tx.QueryRow(ctx, `
-				SELECT count(DISTINCT change_id) FROM page_steps
-				WHERE playbook_id = $1 AND check_code = $2 AND NOT kept AND role = $5
-				  AND kind = ANY($3) AND created_at > COALESCE($4, '-infinity'::timestamptz)`,
-				c.PlaybookID, check, []string{MoveAdd, MoveRemove, MoveMerge, MoveOrder}, retryAt, c.Role).Scan(&used)
-			return used, err
-		}
-
-		// Cuts come before polish (D4): while the page is over its size, a
-		// statement fix for another check is not tried, since the statement
-		// may be the one that goes. Once the tries at a cut are used the
-		// rule yields, so one cap that cannot be met does not hold every
-		// other fix on the page.
-		if c.Check != CheckTodo && !sizeChecks[c.Check] && slices.ContainsFunc(c.Moves, Move.statementFix) {
-			for code := range sizeChecks {
-				if countCheck(before.Findings, code, "") == 0 {
-					continue
-				}
-				used, err := triesUsed(code)
-				if err != nil {
-					return err
-				}
-				if used < pageMoveTries {
-					return discardf("the page fails %s; cut or merge to size before fixing a statement", code)
-				}
-			}
-		}
-
-		hasPageMove := slices.ContainsFunc(c.Moves, Move.pageMove)
-		if hasPageMove {
-			used, err := triesUsed(c.Check)
-			if err != nil {
+		for _, r := range formRules[2:] {
+			if err := r.check(g); err != nil {
+				res.Stop = g.stop
 				return err
-			}
-			if used >= pageMoveTries {
-				res.Stop = true
-				return discardf("%d page moves for %s were already discarded on this page; stop working this check", used, c.Check)
 			}
 		}
 
@@ -308,10 +214,9 @@ func (pg *PG) ApplyChange(ctx context.Context, c Change) (ChangeResult, error) {
 		if err != nil {
 			return err
 		}
-		unlocked := unlockedKeys(before, todos)
+		g.unlocked, g.lang = unlockedKeys(before, g.todos), params.Language
 		var tips, untips []AdviceRef
 		var gone []string
-		var rewrites []rewrite
 		for n, m := range c.Moves {
 			m.Key, m.MergeKey, m.After = normKey(m.Key), normKey(m.MergeKey), normKey(m.After)
 			at := func(k string) int {
@@ -323,48 +228,13 @@ func (pg *PG) ApplyChange(ctx context.Context, c Change) (ChangeResult, error) {
 				if i < 0 {
 					return discardf("move %d: statement %s is not on the page", n+1, m.Key)
 				}
-				if !unlocked[m.Key] {
-					return discardf("move %d: statement %s passes every check and has no to-do, so it is locked", n+1, m.Key)
+				// Stage three: the fix the named check accepts.
+				why, err := g.statementRules(m, current[i])
+				if err != nil {
+					return err
 				}
-				if m.Kind == MoveClaim && collapseWS(m.Statement.BodyMD) != collapseWS(current[i].BodyMD) {
-					why, err := rewriteRefused(ctx, tx, c, m, current[i])
-					if err != nil {
-						return err
-					}
-					if why != "" {
-						return discardf("move %d: %s", n+1, why)
-					}
-					rewrites = append(rewrites, rewrite{key: m.Key, before: current[i].BodyMD})
-				}
-				// A warning or a tip written into a statement is fixed by
-				// taking out that sentence and nothing else. In the pilot
-				// the fixer cleared the check by cutting the fact the
-				// warning was about.
-				// Taking the source out of a statement's words changes how
-				// it is said, not what it says: no number comes in that the
-				// statement did not have.
-				if m.Kind == MoveWords && c.Check == "source-in-text" {
-					had := map[string]bool{}
-					for _, num := range bodyNumber.FindAllString(current[i].BodyMD, -1) {
-						had[num] = true
-					}
-					for _, num := range bodyNumber.FindAllString(m.Statement.BodyMD, -1) {
-						if !had[num] {
-							return discardf("move %d: source-in-text is fixed by saying the same rule without naming the source; the number %s is not in the statement now", n+1, num)
-						}
-					}
-				}
-				// A shared statement takes the topic's words exactly.
-				if m.Kind == MoveWords && c.Check == "shared-wording" {
-					if want := SharedWording(current[i].BodyMD); collapseWS(m.Statement.BodyMD) != want {
-						return discardf("move %d: shared-wording is fixed by these words exactly: %q", n+1, want)
-					}
-				}
-				if m.Kind == MoveWords && repeatChecks[c.Check] {
-					want := voice.StripRepeated(params.Language, current[i].BodyMD)
-					if collapseWS(m.Statement.BodyMD) != collapseWS(want) {
-						return discardf("move %d: %s is fixed by taking out only the sentence the registry entry says, and attaching the entry in the same change if the page does not carry it. The statement then reads: %q", n+1, c.Check, want)
-					}
+				if why != "" {
+					return discardf("move %d: %s", n+1, why)
 				}
 				next, err := statementMove(m, current[i])
 				if err != nil {
@@ -545,7 +415,7 @@ func (pg *PG) ApplyChange(ctx context.Context, c Change) (ChangeResult, error) {
 
 		// A rewrite leaves a note on its statement: what it said before and
 		// why it changed. The page screen shows it under the statement.
-		for _, rw := range rewrites {
+		for _, rw := range g.rewrites {
 			if _, err := tx.Exec(ctx, `
 				INSERT INTO statement_notes (statement_key, body, filed_by) VALUES ($1::uuid, $2, $3)`,
 				rw.key, fmt.Sprintf("Rewritten to the law's words. Before: \"%s\" Why: %s", collapseWS(rw.before), strings.TrimSpace(c.Why)), c.By); err != nil {
@@ -557,33 +427,11 @@ func (pg *PG) ApplyChange(ctx context.Context, c Change) (ChangeResult, error) {
 		if err != nil {
 			return err
 		}
-		if added := addedFindings(before.Findings, after.Findings); len(added) > 0 {
-			return discardf("it would add %d failing check(s): %s", len(added), findingList(added))
+		// Stage four: did the page get better.
+		if why := judge(c, before.Findings, after.Findings); why != "" {
+			return discardf("%s", why)
 		}
 		fails := countFails(after.Findings)
-		better := fails < res.FailsBefore
-		// A statement leaves only to meet a cap, so a removal is judged on
-		// that cap alone. Removing a statement also removes the failures
-		// on it; that is not a reason to keep the cut.
-		removing := slices.ContainsFunc(c.Moves, func(m Move) bool { return m.Kind == MoveRemove })
-		if removing && cutChecks[c.Check] {
-			better = false
-		}
-		if c.Check == CheckTodo {
-			better = true
-		} else if countCheck(after.Findings, c.Check, c.CheckKey) < countCheck(before.Findings, c.Check, c.CheckKey) {
-			better = true
-		} else if cutChecks[c.Check] && capMeasure(after.Findings, c.Check) < capMeasure(before.Findings, c.Check) {
-			// A page over a cap by two comes down one statement at a time:
-			// it is progress while the cap still fails, as long as the cut
-			// brings down what that cap counts. A cut that only makes the
-			// page smaller is not (a must-answer statement removed under
-			// the extras cap, in the pilot).
-			better = true
-		}
-		if !better {
-			return discardf("check %s still fails%s and nothing else improved", c.Check, onKey(c.CheckKey))
-		}
 		res.FailsAfter = fails
 		if c.DryRun {
 			return errDryRun
