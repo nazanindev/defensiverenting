@@ -93,7 +93,9 @@ func init() {
 var (
 	wordTok     = regexp.MustCompile(`[A-Za-z][A-Za-z'’-]*`)
 	sentenceTok = regexp.MustCompile(`[.!?:;]+(\s|$)|\n+`)
-	webAddress  = regexp.MustCompile(`(?i)https?://\S+|\S+\.(org|gov|com|net|us|info)(/\S*)?`)
+	// A web address, or the address part of a link: neither is a word the
+	// reader sees.
+	webAddress = regexp.MustCompile(`(?i)https?://\S+|\S+\.(org|gov|com|net|us|info)(/\S*)?|\]\([^)\s]*\)`)
 	// A gloss may follow the flagged word or the short phrase it opens:
 	// "escrow (...)", "writ of possession (...)".
 	glossFollows = regexp.MustCompile(`^["”’]?(\s+[A-Za-z'’-]+["”’]?){0,3}\s*\(`)

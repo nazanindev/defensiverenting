@@ -294,6 +294,28 @@ var moveRules = []moveRule{
 			g.rewrites = append(g.rewrites, rewrite{key: m.Key, before: cur.BodyMD})
 			return "", nil
 		}},
+	{LoopRule{StageFix, "A question the topic never cuts", "The topic's shape names questions a page keeps when it has them. The only statement on one is not removed, for any cap."},
+		[]string{MoveRemove},
+		func(g *gate, m Move, cur IngestStatementParams) (string, error) {
+			sh := g.before.Input.Shape
+			if sh == nil || cur.ConceptSlug == "" {
+				return "", nil
+			}
+			kept := slices.ContainsFunc(sh.Size.Extras, func(q ShapeQuestion) bool { return q.NeverCut && q.Slug == cur.ConceptSlug })
+			if !kept {
+				return "", nil
+			}
+			n := 0
+			for _, s := range g.before.Input.Statements {
+				if s.Concept == cur.ConceptSlug {
+					n++
+				}
+			}
+			if n <= 1 {
+				return fmt.Sprintf("statement %s is the page's only statement on %q, which this topic never cuts: cut something else", m.Key, cur.ConceptSlug), nil
+			}
+			return "", nil
+		}},
 }
 
 // fixRule is the fix a check accepts for a words move: it returns why the

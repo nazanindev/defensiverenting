@@ -64,8 +64,14 @@ func TestTopicShapes(t *testing.T) {
 	if m := bl[0].Missing(); len(m) != 0 {
 		t.Errorf("breaking a lease is missing %v", m)
 	}
-	if n := len(bl[0].Advice); n != 11 {
-		t.Errorf("breaking a lease uses %d tips and notes, want 11", n)
+	if n := len(bl[0].Advice); n != 12 {
+		t.Errorf("breaking a lease uses %d tips and notes, want 12", n)
+	}
+	if n := len(bl[0].Questions); n != 4 {
+		t.Errorf("breaking a lease has %d must-answer questions, want 4", n)
+	}
+	if ex := bl[0].Size.Extras; len(ex) != 2 || !ex[0].NeverCut || !ex[1].NeverCut {
+		t.Errorf("breaking a lease names %+v as extras; want buyout and subletting, never cut", ex)
 	}
 	if bl[0].Scope.IntroOpens == "" {
 		t.Error("breaking a lease has no intro rule")

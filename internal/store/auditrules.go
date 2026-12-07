@@ -345,14 +345,21 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 	// appear. A statement may carry more than one tip when each fits it.
 	hasAnswer := slices.ContainsFunc(in.Statements, func(s AuditStatement) bool { return s.Concept == "answer-the-case" })
 	for _, n := range in.Notes {
-		if n.Kind != "tip" {
+		rule, ok := tipRules[n.Slug]
+		if n.Kind != "tip" && !rule.needed {
 			continue
 		}
 		at, on := keyPos[n.StatementKey]
+		if !on && rule.needed {
+			if i := firstWithConcept(in.Statements, rule.concepts); i >= 0 {
+				add(AuditWarnings, "tip-misplaced", 0, false,
+					fmt.Sprintf("%q sits apart from the statement it is for: move it under statement %d", n.Slug, i+1))
+			}
+			continue
+		}
 		if !on {
 			continue // tip-orphan is a gate issue already
 		}
-		rule, ok := tipRules[n.Slug]
 		if !ok {
 			continue
 		}
@@ -405,6 +412,13 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 					detail += fmt.Sprintf(": attach it under statement %d", at)
 				}
 				add(AuditWarnings, "tip-missing", at, false, detail)
+			case a.Use == "where_it_fits" && tipRules[a.Slug].needed && !onPage[a.Slug]:
+				// An entry that goes with one question: the page carries
+				// it wherever it answers that question.
+				if i := firstWithConcept(in.Statements, tipRules[a.Slug].concepts); i >= 0 {
+					add(AuditWarnings, "tip-missing", i+1, false,
+						fmt.Sprintf("statement %d names %s and the page does not carry %q: attach it under statement %d", i+1, tipRules[a.Slug].what, a.Slug, i+1))
+				}
 			case a.Use == "never" && onPage[a.Slug]:
 				add(AuditWarnings, "advice-not-used", 0, false,
 					fmt.Sprintf("the page carries %q, which this topic never uses: remove it", a.Slug))
@@ -513,6 +527,7 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 		}
 		longDefense := false
 		extras := 0
+		keptOnce := map[string]bool{}
 		for i, s := range in.Statements {
 			n := len(strings.Fields(s.Body))
 			if sh.Size.MaxStatementWords > 0 && n > sh.Size.MaxStatementWords {
@@ -525,7 +540,13 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 				continue
 			}
 			if !isMust {
-				extras++
+				// A named extra that is never cut is not one of the open
+				// places: its first statement is not counted.
+				if neverCut[s.Concept] && !keptOnce[s.Concept] {
+					keptOnce[s.Concept] = true
+				} else {
+					extras++
+				}
 			} else if s.Stage != "" && s.Stage != stage && !inStage[s.Concept] {
 				add(AuditShape, "question-stage", i+1, false,
 					fmt.Sprintf("statement %d answers a %q question and sits under %q", i+1, stage, s.Stage))
@@ -642,14 +663,28 @@ func repeatsAdvice(body, advice string) string {
 
 // tipRule says which statement a tip may sit under (ADR-035 D8): one tagged
 // with one of the concepts, or one whose words match under and not not.
+// firstWithConcept is the position of the first statement tagged with one
+// of the concepts, or -1.
+func firstWithConcept(ss []AuditStatement, concepts []string) int {
+	return slices.IndexFunc(ss, func(s AuditStatement) bool { return slices.Contains(concepts, s.Concept) })
+}
+
 type tipRule struct {
 	concepts []string
-	under    *regexp.Regexp
-	not      *regexp.Regexp
-	what     string
+	// needed: a page that answers one of the concepts carries the entry
+	// under that statement, on every topic that uses it.
+	needed bool
+	under  *regexp.Regexp
+	not    *regexp.Regexp
+	what   string
 }
 
 var tipRules = map[string]tipRule{
+	"sue-in-small-claims": {
+		concepts: []string{"deduction-itemization"},
+		needed:   true,
+		what:     "what the landlord may take from the deposit",
+	},
 	"answer-court-papers": {
 		// rent-debt-collection is the shared statement on being sued for a
 		// debt: on a topic with no eviction case it is the one statement

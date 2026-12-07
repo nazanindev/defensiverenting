@@ -115,6 +115,10 @@ A second agent could not confirm "no law found" for these, so they stay open que
 - Virginia · Security Deposit Rules (728): 55.1-1203 and 55.1-1204 have new versions from 2027-07-01.
 - South Dakota · Security Deposit Rules (724): 43-32-24 now says 21 days (SL 2026 ch 179); some guides still say two weeks.
 
+## Topics to add
+
+- **Suing in small claims court** (noted 2026-12-07). Almost every topic ends there: deposits, repairs, lockouts, move-out bills. A guide of its own, one page per state: where to file, the dollar limit, the fee, what to bring, collecting after you win. The note `sue-in-small-claims` carries no link until then. Once the guide is published, that note and the others that name small claims court link to it, not to a concept page.
+
 ## How we work (agreed 2026-10-05)
 
 - A pilot and a rendered sample before any new phase scales.

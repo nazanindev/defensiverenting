@@ -173,3 +173,64 @@ func TestPageAuditTips(t *testing.T) {
 		}
 	}
 }
+
+// A named extra the topic never cuts is not one of the open places, and a
+// note that goes with one question is carried under its statement.
+func TestPageAuditNamedExtrasAndNeededNote(t *testing.T) {
+	shape := &TopicShape{
+		Advice:    []ShapeAdvice{{Slug: "sue-in-small-claims", Kind: "page_note", Use: "where_it_fits"}},
+		Questions: []ShapeQuestion{{Slug: "deduction-itemization", Stage: "After you move out"}},
+	}
+	shape.Size.MaxStatements, shape.Size.MaxWords, shape.Size.MaxStatementWords, shape.Size.MaxExtras = 12, 650, 75, 1
+	shape.Size.Extras = []ShapeQuestion{{Slug: "lease-buyout", NeverCut: true}}
+	in := AuditInput{
+		Language: "en", PageKind: "situation", Shape: shape,
+		Statements: []AuditStatement{
+			{Key: "a", Body: "Tell your landlord in writing when you want to leave."},
+			{Key: "b", Concept: "lease-buyout", Body: "You can ask your landlord to end the lease early for a payment."},
+			{Key: "c", Concept: "deduction-itemization", Stage: "After you move out", Body: "Your landlord can take unpaid rent out of your deposit."},
+		},
+	}
+	count := func(in AuditInput) map[string]int {
+		got := map[string]int{}
+		for _, f := range PageAuditChecks(in) {
+			if !f.Hint {
+				got[f.Code]++
+			}
+		}
+		return got
+	}
+	got := count(in)
+	if got["over-extras"] != 0 {
+		t.Errorf("one open extra and one never-cut extra: over-extras = %d, want 0", got["over-extras"])
+	}
+	if got["tip-missing"] != 1 {
+		t.Errorf("the deposit statement with no note: tip-missing = %d, want 1 (%v)", got["tip-missing"], got)
+	}
+	// A second statement on the never-cut question takes an open place.
+	two := in
+	two.Statements = append(slices.Clone(in.Statements), AuditStatement{Key: "d", Concept: "lease-buyout", Body: "Get the agreement in writing."})
+	if got := count(two); got["over-extras"] != 1 {
+		t.Errorf("a second buyout statement: over-extras = %d, want 1", got["over-extras"])
+	}
+	// The note under the wrong statement, then at the top, then in place.
+	in.Notes = []AuditNote{{Slug: "sue-in-small-claims", Kind: "page_note", StatementKey: "a"}}
+	if got := count(in); got["tip-misplaced"] != 1 || got["tip-missing"] != 0 {
+		t.Errorf("note under the wrong statement: %v", got)
+	}
+	in.Notes[0].StatementKey = ""
+	if got := count(in); got["tip-misplaced"] != 1 {
+		t.Errorf("note at the top: %v", got)
+	}
+	in.Notes[0].StatementKey = "c"
+	if got := count(in); got["tip-misplaced"] != 0 || got["tip-missing"] != 0 {
+		t.Errorf("note in place: %v", got)
+	}
+	// A page with no deposit statement is not asked for the note.
+	none := in
+	none.Notes = nil
+	none.Statements = in.Statements[:2]
+	if got := count(none); got["tip-missing"] != 0 {
+		t.Errorf("no deposit statement: tip-missing = %d, want 0", got["tip-missing"])
+	}
+}

@@ -1075,3 +1075,35 @@ func TestPageLoop_codeStatesAreSetAside(t *testing.T) {
 		t.Fatalf("a run that opened the code states was refused: %v", err)
 	}
 }
+
+func TestPageLoop_aQuestionTheTopicNeverCutsKeepsItsStatement(t *testing.T) {
+	pg, page, keys, _ := loopPage(t)
+	ctx := context.Background()
+	if _, err := pg.Pool().Exec(ctx, `
+		WITH c AS (
+			INSERT INTO concepts (slug, name, topic_id, question)
+			SELECT 'kept-`+strings.ToLower(t.Name())+`', 'Kept', topic_id, 'Can I pay to end my lease early?' FROM playbooks WHERE id = $1
+			RETURNING id, topic_id),
+		q AS (
+			INSERT INTO topic_questions (topic_id, concept_id, role, position, never_cut)
+			SELECT topic_id, id, 'extra', 90, true FROM c)
+		UPDATE statements SET concept_id = (SELECT id FROM c) WHERE key = $2::uuid`, page, keys[0]); err != nil {
+		t.Fatal(err)
+	}
+	overSize(t, pg, page)
+	res, err := pg.ApplyChange(ctx, pageMove(page, store.RoleResearch, "over-statements", store.Move{Kind: store.MoveRemove, Key: keys[0]}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Kept || !strings.Contains(res.Why, "never cuts") {
+		t.Fatalf("kept=%v why=%q; the only statement on a never-cut question stays", res.Kept, res.Why)
+	}
+	if got := bodies(t, pg, page); len(got) != 3 {
+		t.Fatalf("page has %d statements; nothing was removed", len(got))
+	}
+	// Another statement can still be cut for the cap.
+	res, err = pg.ApplyChange(ctx, pageMove(page, store.RoleResearch, "over-statements", store.Move{Kind: store.MoveRemove, Key: keys[2]}))
+	if err != nil || !res.Kept {
+		t.Fatalf("cutting another statement: kept=%v why=%q err=%v", res.Kept, res.Why, err)
+	}
+}

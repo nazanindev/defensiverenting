@@ -276,6 +276,13 @@ func (pg *PG) ApplyChange(ctx context.Context, c Change) (ChangeResult, error) {
 				if len(current) < 2 {
 					return discardf("move %d: a page keeps at least one statement", n+1)
 				}
+				why, err := g.statementRules(m, current[i])
+				if err != nil {
+					return err
+				}
+				if why != "" {
+					return discardf("move %d: %s", n+1, why)
+				}
 				gone = append(gone, m.Key)
 				current = slices.Delete(current, i, i+1)
 			case MoveMerge:
