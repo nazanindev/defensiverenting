@@ -319,15 +319,28 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 				}
 			}
 		}
+		// Where a warning sits (decided 2026-12-08): under the first
+		// statement that names its step. When no statement names it, at
+		// the top of the page.
 		switch {
 		case !needed && everyPage[n.Slug]:
-			// The shape puts this note on every page of the topic. The
-			// shape decides, so the note is not an orphan here.
+			// The shape puts this note on every page of the topic, so it
+			// is not an orphan. No statement names its step: the top.
+			if n.StatementKey != "" {
+				add(AuditWarnings, "note-misplaced", keyPos[n.StatementKey]+1, false,
+					fmt.Sprintf("the note %q sits under a statement, and no statement on the page names its step: move it to the top of the page", n.Slug))
+			}
 		case !needed:
 			add(AuditWarnings, "note-orphan", 0, false,
 				fmt.Sprintf("the page carries the note %q but no statement names a step that needs it", n.Slug))
 		case n.StatementKey == "":
-			// Said at the top: allowed (A11), nothing to check.
+			detail := fmt.Sprintf("the note %q sits at the top of the page, and statement %d names its step: move it under statement %d", n.Slug, first+1, first+1)
+			for follower, lead := range notePairs {
+				if lead == n.Slug && slices.ContainsFunc(in.Notes, func(o AuditNote) bool { return o.Slug == follower }) {
+					detail += fmt.Sprintf(", and move %q there in the same change", follower)
+				}
+			}
+			add(AuditWarnings, "note-misplaced", first+1, false, detail)
 		default:
 			at, on := keyPos[n.StatementKey]
 			if !on {
@@ -338,6 +351,25 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 					fmt.Sprintf("the note %q sits under statement %d; the first statement that needs it is %d", n.Slug, at+1, first+1))
 			}
 		}
+	}
+
+	// A note that completes another sits where that one sits.
+	where := map[string]string{}
+	for _, n := range in.Notes {
+		where[n.Slug] = n.StatementKey
+	}
+	for _, n := range in.Notes {
+		lead, paired := notePairs[n.Slug]
+		at, on := where[lead]
+		if !paired || !on || at == n.StatementKey {
+			continue
+		}
+		to := "to the top of the page"
+		if i, ok := keyPos[at]; ok {
+			to = fmt.Sprintf("under statement %d", i+1)
+		}
+		add(AuditWarnings, "note-misplaced", 0, false,
+			fmt.Sprintf("the note %q is read together with %q and sits apart from it: move it %s", n.Slug, lead, to))
 	}
 
 	// Tips (D8). A tip sits under a statement that names its step, and the
@@ -663,6 +695,11 @@ func repeatsAdvice(body, advice string) string {
 
 // tipRule says which statement a tip may sit under (ADR-035 D8): one tagged
 // with one of the concepts, or one whose words match under and not not.
+// notePairs names the note each of these is read together with. The short
+// rent warning is backed by a state's source; the line that a court might
+// disagree is the site's own and follows it (000070).
+var notePairs = map[string]string{"leave-court-may-disagree": "leave-owe-short"}
+
 // firstWithConcept is the position of the first statement tagged with one
 // of the concepts, or -1.
 func firstWithConcept(ss []AuditStatement, concepts []string) int {

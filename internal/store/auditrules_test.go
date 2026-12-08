@@ -1,6 +1,7 @@
 package store
 
 import (
+	"github.com/nazanindev/defensiverenting/internal/voice"
 	"slices"
 	"strings"
 	"testing"
@@ -108,7 +109,7 @@ func TestPageAuditTips(t *testing.T) {
 	in.Notes = []AuditNote{
 		{Slug: "answer-court-papers", Kind: "tip", StatementKey: "b"},
 		{Slug: "ask-for-a-receipt", Kind: "tip", StatementKey: "a"},
-		{Slug: "award-win-and-pays", Kind: "page_note", Warns: "award"},
+		{Slug: "award-win-and-pays", Kind: "page_note", Warns: "award", StatementKey: "c"},
 	}
 	for _, f := range PageAuditChecks(in) {
 		if f.Group == AuditWarnings {
@@ -232,5 +233,58 @@ func TestPageAuditNamedExtrasAndNeededNote(t *testing.T) {
 	none.Statements = in.Statements[:2]
 	if got := count(none); got["tip-missing"] != 0 {
 		t.Errorf("no deposit statement: tip-missing = %d, want 0", got["tip-missing"])
+	}
+}
+
+// A warning sits under the first statement that names its step. When no
+// statement names it, it sits at the top.
+func TestPageAuditWhereAWarningSits(t *testing.T) {
+	shape := &TopicShape{Advice: []ShapeAdvice{
+		{Slug: "inspector-may-condemn", Kind: "page_note", Use: "every_page"},
+		{Slug: "leave-owe-short", Kind: "page_note", Use: "where_it_fits"},
+		{Slug: "leave-court-may-disagree", Kind: "page_note", Use: "where_it_fits"},
+	}}
+	in := AuditInput{
+		Language: "en", PageKind: "situation", Shape: shape,
+		Statements: []AuditStatement{
+			{Key: "a", Body: "Send your landlord a written notice that says what is wrong."},
+			{Key: "b", Body: "If they do not fix it and you are current on rent, you may end your lease."},
+		},
+	}
+	if w := voice.NeedsWarning("en", in.Statements[1].Body); w != "owe" {
+		t.Fatalf("the statement that ends the lease needs %q, want owe", w)
+	}
+	misplaced := func(notes ...AuditNote) []string {
+		in.Notes = notes
+		var out []string
+		for _, f := range PageAuditChecks(in) {
+			if f.Code == "note-misplaced" {
+				out = append(out, f.Detail)
+			}
+		}
+		return out
+	}
+	owe := AuditNote{Slug: "leave-owe-short", Kind: "page_note", Warns: "owe"}
+	court := AuditNote{Slug: "leave-court-may-disagree", Kind: "page_note"}
+	inspector := AuditNote{Slug: "inspector-may-condemn", Kind: "page_note", Warns: "condemn"}
+	under := func(n AuditNote, key string) AuditNote { n.StatementKey = key; return n }
+
+	// As the pages were: the rent warning at the top, the inspector
+	// warning under a statement that names no inspector.
+	got := misplaced(owe, court, under(inspector, "b"))
+	if len(got) != 2 || !strings.Contains(strings.Join(got, " "), "under statement 2") || !strings.Contains(strings.Join(got, " "), "to the top") {
+		t.Errorf("old placement: %v; want the rent warning sent under statement 2 and the inspector warning to the top", got)
+	}
+	// The rent warning moved alone: the line read with it is now apart.
+	if got := misplaced(under(owe, "b"), court, inspector); len(got) != 1 || !strings.Contains(got[0], "read together") {
+		t.Errorf("the pair split: %v", got)
+	}
+	if got := misplaced(under(owe, "b"), under(court, "b"), inspector); len(got) != 0 {
+		t.Errorf("in place: %v", got)
+	}
+	// No statement names the step: the top is right.
+	in.Statements = in.Statements[:1]
+	if got := misplaced(inspector); len(got) != 0 {
+		t.Errorf("nothing names the step, note at the top: %v", got)
 	}
 }

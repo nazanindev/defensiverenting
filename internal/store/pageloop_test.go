@@ -1083,10 +1083,12 @@ func TestPageLoop_aQuestionTheTopicNeverCutsKeepsItsStatement(t *testing.T) {
 		WITH c AS (
 			INSERT INTO concepts (slug, name, topic_id, question)
 			SELECT 'kept-`+strings.ToLower(t.Name())+`', 'Kept', topic_id, 'Can I pay to end my lease early?' FROM playbooks WHERE id = $1
+			ON CONFLICT (slug) DO UPDATE SET topic_id = EXCLUDED.topic_id
 			RETURNING id, topic_id),
 		q AS (
 			INSERT INTO topic_questions (topic_id, concept_id, role, position, never_cut)
-			SELECT topic_id, id, 'extra', 90, true FROM c)
+			SELECT topic_id, id, 'extra', 90, true FROM c
+			ON CONFLICT DO NOTHING)
 		UPDATE statements SET concept_id = (SELECT id FROM c) WHERE key = $2::uuid`, page, keys[0]); err != nil {
 		t.Fatal(err)
 	}
