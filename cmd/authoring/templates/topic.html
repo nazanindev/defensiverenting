@@ -65,9 +65,9 @@
   {{end}}
 
   <div class="scroll">
-  <table style="min-width: 720px">
+  <table style="min-width: 790px">
     <thead>
-      <tr><th style="padding-left:0;width:190px">Place</th><th style="width:130px">Status</th><th>Why</th><th style="width:170px">Updated</th><th style="width:140px"></th></tr>
+      <tr><th style="padding-left:0;width:190px">Place</th><th style="width:130px">Status</th><th>Why</th><th style="width:170px">Updated</th><th style="width:210px"></th></tr>
     </thead>
     <tbody>
       {{if .PilotPages}}
@@ -103,6 +103,6 @@
           {{else if .ClaimedBy}}<span class="muted">in progress</span>{{end}}
         </td>
         <td class="muted small">{{if .WorkedAt}}{{datetime .WorkedAt}}{{else if .UpdatedAt}}{{datetime .UpdatedAt}}{{end}}</td>
-        <td>{{if .PageID}}<a href="/page/{{.PageID}}">{{if and .LiveID (eq .Status "draft")}}Before and after{{else}}Open{{end}}</a>{{end}}</td>
+        <td>{{if .PageID}}<a href="/page/{{.PageID}}">{{if and .LiveID (eq .Status "draft")}}Before and after{{else}}Open{{end}}</a> · <a href="/preview/{{.PageID}}" target="_blank" rel="noopener" title="See the page as a renter would, in a new tab">Preview</a>{{end}}</td>
       </tr>
 {{end}}
