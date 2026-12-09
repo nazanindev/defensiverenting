@@ -86,7 +86,7 @@ ${common(p)}
 Your token: ${p.research}
 Try changes: ${cmd} loop change <file.json> -token ${p.research}   (add -apply once the dry run keeps them)
 
-You have every move, including claim and add. When a statement you add needs a note under it (the command says tip-missing), attach the note in the same change with a tip move whose key is "new": it names the statement the change adds. A new source follows the citation-research skill. Its quote is stored word for word from a source the command itself can read; your own word that you read it does not count, and the command refuses the move.
+You have every move, including claim and add. An add goes after the statement its "after" names, last when "after" is empty, and first on the page when "after" is "first". When a statement you add needs a note under it (the command says tip-missing), attach the note in the same change with a tip move whose key is "new": it names the statement the change adds. A new source follows the citation-research skill. Its quote is stored word for word from a source the command itself can read; your own word that you read it does not count, and the command refuses the move.
 
 On an Arkansas, Georgia, Mississippi or Tennessee page, when no act, court opinion or government copy has the words, cite the official code by section (read .claude/skills/state-review-loop/no-free-code-states.md first). Never fetch a LexisNexis address. The quote waits for a person's read, and that is a finished page for you, not a stuck one.
 

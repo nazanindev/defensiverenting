@@ -1232,3 +1232,30 @@ func TestPageLoop_theStatesGuideAnswersWhereNoLawDoes(t *testing.T) {
 		t.Fatalf("kept=%v why=%q; the guide statement with the note answers the question", res.Kept, res.Why)
 	}
 }
+
+// An add can go first on the page: a page may have no statement yet in its
+// first section.
+func TestPageLoop_anAddCanGoFirst(t *testing.T) {
+	pg, page, _, cite := loopPage(t)
+	ctx := context.Background()
+	if _, err := pg.Pool().Exec(ctx, `
+		INSERT INTO topic_questions (topic_id, concept_id, role, stage, position, answer)
+		SELECT pb.topic_id, c.id, 'must', 'Before you move', 10, '' FROM playbooks pb, concepts c
+		WHERE pb.id = $1 AND c.slug = 'duty-to-mitigate'
+		ON CONFLICT DO NOTHING`, page); err != nil {
+		t.Fatal(err)
+	}
+	body := "Your landlord must try to rent the home again."
+	res, err := pg.ApplyChange(ctx, store.Change{PlaybookID: page, Check: "gap", By: store.ActorPageLoop, Session: "test-run", Role: store.RoleResearch,
+		Moves: []store.Move{{Kind: store.MoveAdd, After: store.KeyFirst, Statement: store.IngestStatementParams{
+			BodyMD: body, ConceptSlug: "duty-to-mitigate", Sources: []store.IngestCitationParams{cite}}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Kept {
+		t.Fatalf("kept=%v why=%q", res.Kept, res.Why)
+	}
+	if got := bodies(t, pg, page); len(got) != 4 || got[0] != body {
+		t.Fatalf("bodies = %q; the new statement is first", got)
+	}
+}

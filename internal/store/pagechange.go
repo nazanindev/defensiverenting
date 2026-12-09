@@ -44,6 +44,11 @@ const (
 // note that statement needs.
 const KeyAdded = "new"
 
+// KeyFirst is what an add move gives as After to put the new statement
+// first on the page. A page may have no statement yet in its first
+// section, and then there is no statement for the new one to follow.
+const KeyFirst = "first"
+
 // CheckTodo is the check a change names when it does a person's to-do
 // instead of fixing a computed check.
 const CheckTodo = "todo"
@@ -69,7 +74,8 @@ type Move struct {
 	Followers []IngestStatementParams
 	// MergeKey is the statement a merge folds in.
 	MergeKey string
-	// After is the key a new statement follows. Empty puts it last.
+	// After is the key a new statement follows. Empty puts it last, and
+	// KeyFirst puts it first.
 	After string
 	// Order is every key on the page in the new order.
 	Order []string
@@ -267,7 +273,9 @@ func (pg *PG) ApplyChange(ctx context.Context, c Change) (ChangeResult, error) {
 				st := m.Statement
 				st.Key, st.Language = "", params.Language
 				pos := len(current)
-				if m.After != "" {
+				if m.After == KeyFirst {
+					pos = 0
+				} else if m.After != "" {
 					j := at(m.After)
 					if j < 0 {
 						return discardf("move %d: statement %s is not on the page", n+1, m.After)
