@@ -38,6 +38,12 @@ const (
 	MoveUntip  = "untip"  // a registry entry detached
 )
 
+// KeyAdded is the key a tip move gives to put its entry under the
+// statement the same change adds. A new statement has no key until it is
+// saved, so a change could not otherwise add a statement and attach the
+// note that statement needs.
+const KeyAdded = "new"
+
 // CheckTodo is the check a change names when it does a person's to-do
 // instead of fixing a computed check.
 const CheckTodo = "todo"
@@ -216,7 +222,7 @@ func (pg *PG) ApplyChange(ctx context.Context, c Change) (ChangeResult, error) {
 		}
 		g.unlocked, g.lang = unlockedKeys(before, g.todos), params.Language
 		var tips, untips []AdviceRef
-		var gone []string
+		var gone, added, addedTips []string
 		for n, m := range c.Moves {
 			m.Key, m.MergeKey, m.After = normKey(m.Key), normKey(m.MergeKey), normKey(m.After)
 			at := func(k string) int {
@@ -269,6 +275,7 @@ func (pg *PG) ApplyChange(ctx context.Context, c Change) (ChangeResult, error) {
 					pos = j + 1
 				}
 				current = slices.Insert(current, pos, st)
+				added = append(added, st.BodyMD)
 			case MoveRemove:
 				if i < 0 {
 					return discardf("move %d: statement %s is not on the page", n+1, m.Key)
@@ -329,6 +336,10 @@ func (pg *PG) ApplyChange(ctx context.Context, c Change) (ChangeResult, error) {
 				}
 				current = next
 			case MoveTip:
+				if m.Key == KeyAdded {
+					addedTips = append(addedTips, strings.TrimSpace(m.Advice))
+					continue
+				}
 				tips = append(tips, AdviceRef{PlaybookID: c.PlaybookID, Slug: strings.TrimSpace(m.Advice), StatementKey: m.Key})
 			case MoveUntip:
 				untips = append(untips, AdviceRef{PlaybookID: c.PlaybookID, Slug: strings.TrimSpace(m.Advice), StatementKey: m.Key})
@@ -372,6 +383,23 @@ func (pg *PG) ApplyChange(ctx context.Context, c Change) (ChangeResult, error) {
 			params.Statements = current
 			if err := authorUpdatePlaybookTx(ctx, tx, params); err != nil {
 				return discardErr(err)
+			}
+		}
+		if len(addedTips) > 0 {
+			// The save gave the new statement its key.
+			if closing || len(added) != 1 {
+				return discardf("a tip move with key %q needs exactly one add move in the same change, and this change has %d", KeyAdded, len(added))
+			}
+			var key string
+			if err := tx.QueryRow(ctx, `
+				SELECT s.key::text FROM playbook_statements ps
+				JOIN statements s ON s.id = ps.statement_id
+				WHERE ps.playbook_id = $1 AND s.body_md = $2
+				ORDER BY s.id DESC LIMIT 1`, c.PlaybookID, added[0]).Scan(&key); err != nil {
+				return fmt.Errorf("find the added statement: %w", err)
+			}
+			for _, slug := range addedTips {
+				tips = append(tips, AdviceRef{PlaybookID: c.PlaybookID, Slug: slug, StatementKey: key})
 			}
 		}
 		if len(tips) > 0 {
@@ -505,7 +533,7 @@ func recordSteps(ctx context.Context, q execer, changeID int64, c Change, kept b
 	}
 	for _, m := range c.Moves {
 		var key any
-		if k := normKey(m.Key); k != "" {
+		if k := normKey(m.Key); k != "" && k != KeyAdded {
 			key = k
 		}
 		if _, err := q.Exec(ctx, `

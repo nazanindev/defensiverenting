@@ -1109,3 +1109,63 @@ func TestPageLoop_aQuestionTheTopicNeverCutsKeepsItsStatement(t *testing.T) {
 		t.Fatalf("cutting another statement: kept=%v why=%q err=%v", res.Kept, res.Why, err)
 	}
 }
+
+// A change can add a statement and put a note under it: the tip move
+// names the new statement with store.KeyAdded, since it has no key yet.
+func TestPageLoop_aNoteGoesUnderTheStatementTheChangeAdds(t *testing.T) {
+	pg, page, _, cite := loopPage(t)
+	ctx := context.Background()
+	if _, err := pg.Pool().Exec(ctx, `
+		WITH q AS (
+			INSERT INTO topic_questions (topic_id, concept_id, role, stage, position, answer)
+			SELECT pb.topic_id, c.id, 'must', 'After you move out', 10, '' FROM playbooks pb, concepts c
+			WHERE pb.id = $1 AND c.slug = 'deduction-itemization'
+			ON CONFLICT DO NOTHING)
+		INSERT INTO topic_advice (topic_id, advice_id, use)
+		SELECT pb.topic_id, a.id, 'where_it_fits' FROM playbooks pb, advice a
+		WHERE pb.id = $1 AND a.slug = 'sue-in-small-claims'
+		ON CONFLICT DO NOTHING`, page); err != nil {
+		t.Fatal(err)
+	}
+	body := "Your landlord may take unpaid rent out of your deposit."
+	add := store.Move{Kind: store.MoveAdd, Statement: store.IngestStatementParams{
+		BodyMD: body, ConceptSlug: "deduction-itemization", Sources: []store.IngestCitationParams{cite}}}
+	change := func(moves ...store.Move) store.Change {
+		return store.Change{PlaybookID: page, Check: "gap", By: store.ActorPageLoop,
+			Session: "test-run", Role: store.RoleResearch, Moves: moves}
+	}
+	// Alone, the add leaves the note missing.
+	res, err := pg.ApplyChange(ctx, change(add))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Kept {
+		t.Fatal("an add that leaves the needed note off the page was kept")
+	}
+	if !strings.Contains(res.Why, "tip-missing") {
+		t.Fatalf("why=%q; the add alone is discarded for the missing note", res.Why)
+	}
+	res, err = pg.ApplyChange(ctx, change(add, store.Move{Kind: store.MoveTip, Key: store.KeyAdded, Advice: "sue-in-small-claims"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Kept {
+		t.Fatalf("kept=%v why=%q; the add and its note go in one change", res.Kept, res.Why)
+	}
+	var under string
+	if err := pg.Pool().QueryRow(ctx, `
+		SELECT s.body_md FROM playbook_advice pa
+		JOIN advice a ON a.id = pa.advice_id
+		JOIN statements s ON s.key = pa.statement_key
+		WHERE pa.playbook_id = $1 AND a.slug = 'sue-in-small-claims'`, page).Scan(&under); err != nil {
+		t.Fatal(err)
+	}
+	if under != body {
+		t.Fatalf("the note sits under %q; want the new statement", under)
+	}
+	// With no add in the change there is no new statement to name.
+	res, err = pg.ApplyChange(ctx, change(store.Move{Kind: store.MoveTip, Key: store.KeyAdded, Advice: "sue-in-small-claims"}))
+	if err == nil && res.Kept {
+		t.Fatal("a tip on a new statement was kept with no add in the change")
+	}
+}
