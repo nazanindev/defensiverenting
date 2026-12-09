@@ -1399,6 +1399,9 @@ func (s *srv) previewPlaybook(w http.ResponseWriter, r *http.Request) {
 	}
 	page := sitehandlers.BuildPlaybookPage(r.Context(), pw, hubByConcept, publishedTopics, s.log)
 	page.Preview = true
+	// A preview has no Local Help path, so a note's link to it shows as
+	// plain words.
+	page.LinkLocalHelp()
 	// A rules page previews with drafts counted, so the editor sees what
 	// it will show once the pages it borrows from publish.
 	if pw.Playbook.PageKind == "rules" {

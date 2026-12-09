@@ -741,6 +741,7 @@ func servePlaybook(w http.ResponseWriter, r *http.Request, db browseStore, logge
 	} else {
 		logger.ErrorContext(r.Context(), "list sibling topics", slog.Any("err", terr))
 	}
+	page.LinkLocalHelp()
 	if cities, cerr := db.ListJurisdictionsByTopic(r.Context(), pb.Topic.ID, pb.Playbook.Language); cerr == nil {
 		for _, c := range cities {
 			if c.ID != pb.Jurisdiction.ID {

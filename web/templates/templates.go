@@ -589,6 +589,40 @@ func (p PlaybookPage) SourcesCheckedOn() string {
 // the legal note points at the groups below instead of elsewhere.
 func (p PlaybookPage) IsLocalHelp() bool { return p.Topic.Slug == LocalHelpTopic }
 
+// LocalHelpHref is the address a note's text gives a link that should go
+// to the page's own Local Help page. A note is one text for every place,
+// so it cannot name the page itself.
+const LocalHelpHref = "/local-help"
+
+var localHelpLink = regexp.MustCompile(`<a href="` + LocalHelpHref + `"[^>]*>(.*?)</a>`)
+
+// LinkLocalHelp points every such link in the page's notes and tips at the
+// place's Local Help page. Where the place has none published, the link
+// goes and its words stay, so a note never links to a page that is not
+// there.
+func (p *PlaybookPage) LinkLocalHelp() {
+	to := "$1"
+	if p.LocalHelpPath != "" {
+		to = `<a href="` + template.HTMLEscapeString(p.LocalHelpPath) + `">$1</a>`
+	}
+	fix := func(lines []AdviceLine) {
+		for i := range lines {
+			lines[i].BodyHTML = template.HTML(localHelpLink.ReplaceAllString(string(lines[i].BodyHTML), to)) // #nosec G203 -- the note text is the site's own, already rendered
+		}
+	}
+	fix(p.PageNotes)
+	for i := range p.Statements {
+		fix(p.Statements[i].Notes)
+		fix(p.Statements[i].Tips)
+	}
+	for g := range p.StageGroups {
+		for i := range p.StageGroups[g].Statements {
+			fix(p.StageGroups[g].Statements[i].Notes)
+			fix(p.StageGroups[g].Statements[i].Tips)
+		}
+	}
+}
+
 // LocalHelpTopic is the slug of the topic whose pages list local organisations
 // rather than explain law. The slug is historical; its display name is "Local
 // Help". It is a topic, not to be confused with the "directory" page_kind,
