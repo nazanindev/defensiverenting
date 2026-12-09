@@ -16,6 +16,11 @@ import (
 // question and nothing else, searches again. The record is filed only when
 // the second search also finds nothing. If it finds a law, that goes on the
 // page as a to-do and nothing is filed.
+//
+// A third outcome (2026-12-09): the second search also finds no law, and
+// the state's own guide for renters answers the question. Then the guide is
+// recorded for the place, and the page may say what the guide says, with
+// the site's note under it that no law was found.
 
 // NoLawProposal is a research agent's finding that waits for the second
 // search.
@@ -118,6 +123,25 @@ func (pg *PG) OpenNoLawProposals(ctx context.Context, playbookID int64) ([]NoLaw
 // to-do on the page. Otherwise the coverage record is filed with both
 // searches. It reports whether a record was filed.
 func (pg *PG) CheckNoLaw(ctx context.Context, playbookID int64, token, concept string, found bool, searched []string, note string) (bool, error) {
+	result := "none"
+	if found {
+		result = "found"
+	}
+	return pg.checkNoLaw(ctx, playbookID, token, concept, result, searched, note)
+}
+
+// CheckNoLawGuide records a second search that found no law either and
+// names the state's own guide that answers the question. guide says which
+// guide, its address and the words that answer. Nothing is filed as "no law
+// found": the question is still open, and the page may now answer it from
+// the guide.
+func (pg *PG) CheckNoLawGuide(ctx context.Context, playbookID int64, token, concept string, searched []string, guide string) error {
+	_, err := pg.checkNoLaw(ctx, playbookID, token, concept, "guide", searched, guide)
+	return err
+}
+
+func (pg *PG) checkNoLaw(ctx context.Context, playbookID int64, token, concept, result string, searched []string, note string) (bool, error) {
+	found := result != "none"
 	a, err := pg.AgentOf(ctx, token)
 	if err != nil {
 		return false, err
@@ -150,7 +174,25 @@ func (pg *PG) CheckNoLaw(ctx context.Context, playbookID int64, token, concept s
 		return false, errors.New("the second search is made by another agent than the first")
 	}
 	outcome := "filed"
-	if found {
+	if result == "guide" {
+		outcome = "guide"
+		place, _, err := pg.pagePlace(ctx, playbookID)
+		if err != nil {
+			return false, err
+		}
+		tag, err := pg.pool.Exec(ctx, `
+			INSERT INTO guide_answers (jurisdiction_id, concept_id, guide, searched, checked_by)
+			SELECT j.id, c.id, $3, $4, $5 FROM jurisdictions j, concepts c WHERE j.slug = $1 AND c.slug = $2
+			ON CONFLICT (jurisdiction_id, concept_id) DO UPDATE
+			SET guide = EXCLUDED.guide, searched = EXCLUDED.searched, checked_by = EXCLUDED.checked_by, checked_at = NOW()`,
+			place, concept, note, cleanList(append(slices.Clone(first), searched...)), ActorPageLoop)
+		if err != nil {
+			return false, err
+		}
+		if tag.RowsAffected() == 0 {
+			return false, fmt.Errorf("no place %q or no concept %q: %w", place, concept, ErrNotFound)
+		}
+	} else if found {
 		outcome = "found"
 		if _, _, err := pg.FilePageFlag(ctx, playbookID, PageFlagTodo,
 			fmt.Sprintf("A second search found law for the question %q: %s", concept, note), nil, ActorPageLoop); err != nil {

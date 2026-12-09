@@ -113,6 +113,8 @@ Then, for each question:
 - You found nothing: ${cmd} loop nolaw-check ${p.page} -token ${p.checker} -concept <slug> -result none -searched "<every place you searched; separated by semicolons>"
 - You found law: ${cmd} loop nolaw-check ${p.page} -token ${p.checker} -concept <slug> -result found -searched "<...>" -note "<the source, its address, and the words that answer the question>"
 
+- You found no statute and no court ruling on a rented home, and a guide the state itself publishes for renters answers the question (a court's self-help booklet, an attorney general's manual, a state agency's guide; not a legal aid or other nonprofit page, and not a city's): ${cmd} loop nolaw-check ${p.page} -token ${p.checker} -concept <slug> -result guide -searched "<...>" -note "<the guide, its address, and its words that answer the question>"
+
 Say "found" only for a source you read. If in doubt whether it covers a renter's home, say found and say why in the note: a person decides.
 A command that refuses says why. Do not look for a way around a refusal. Work only through these commands.`
 
@@ -121,6 +123,7 @@ const CHECK = {
   properties: {
     none: { type: 'array', items: { type: 'string' }, description: 'concept slugs you also found no law for' },
     found: { type: 'array', items: { type: 'string' }, description: 'concept slugs you found law for' },
+    guide: { type: 'array', items: { type: 'string' }, description: 'concept slugs with no law where you recorded the state\'s own guide' },
     refused: { type: 'string' },
   },
   required: ['none', 'found'],
@@ -154,6 +157,15 @@ const results = await pipeline(
     if (!slugs.length || !p.checker) return prev
     const r = await agent(checker(p, slugs), { label: `second search ${p.place}`, phase: 'Second search', schema: CHECK })
     return { ...prev, check: r }
+  },
+  async (prev, p) => {
+    // Where the second search recorded the state's own guide, the gap now
+    // says what to add. The research agent adds it.
+    const slugs = (prev.check && prev.check.guide) || []
+    if (!slugs.length) return prev
+    const left = `A second search found no law for ${slugs.join(', ')} and recorded the state's own guide. The gap check on the page now names the guide and says what to add: a statement that says what the guide says and names who publishes it (the state courts' guide, the attorney general's guide; no state name), citing the guide as government guidance, with the note it names attached under it in the same change. Do that, then finish the page as usual.`
+    const r = await agent(research(p, { left }), { label: `guide ${p.place}`, phase: 'Research', schema: RESULT })
+    return { ...prev, research: r }
   },
   async (prev, p) => {
     // The reader runs unless the page was recorded as stuck. Whether

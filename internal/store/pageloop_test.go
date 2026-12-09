@@ -1169,3 +1169,66 @@ func TestPageLoop_aNoteGoesUnderTheStatementTheChangeAdds(t *testing.T) {
 		t.Fatal("a tip on a new statement was kept with no add in the change")
 	}
 }
+
+// Two searches find no law and the second names the state's own guide. No
+// "no law found" record is filed. The page may then answer from the guide,
+// with the site's note under the statement.
+func TestPageLoop_theStatesGuideAnswersWhereNoLawDoes(t *testing.T) {
+	pg, page, _, _ := loopPage(t)
+	ctx := context.Background()
+	if _, err := pg.Pool().Exec(ctx, `
+		INSERT INTO topic_questions (topic_id, concept_id, role, stage, position, answer)
+		SELECT pb.topic_id, c.id, 'must', 'Before you move', 10, '' FROM playbooks pb, concepts c
+		WHERE pb.id = $1 AND c.slug = 'duty-to-mitigate'`, page); err != nil {
+		t.Fatal(err)
+	}
+	research, err := pg.MintAgent(ctx, "test-run", store.RoleResearch, page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checker, err := pg.MintAgent(ctx, "test-run", store.RoleChecker, page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := pg.ProposeNoLaw(ctx, page, research, "duty-to-mitigate", []string{"the rental act"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := pg.CheckNoLawGuide(ctx, page, checker, "duty-to-mitigate", []string{"court opinions"}, ""); err == nil {
+		t.Fatal("a guide with nothing said about it was taken")
+	}
+	if err := pg.CheckNoLawGuide(ctx, page, checker, "duty-to-mitigate", []string{"court opinions"}, "The state courts' guide for renters: the landlord has a duty to re-rent."); err != nil {
+		t.Fatal(err)
+	}
+	if recs, err := pg.PageCoverageRecords(ctx, page); err != nil || len(recs) != 0 {
+		t.Fatalf("records = %+v err=%v; a guide is not a no-law record", recs, err)
+	}
+	p, err := pg.TopicPageOf(ctx, page)
+	if err != nil || len(p.Gaps) != 1 {
+		t.Fatalf("gaps = %+v err=%v; the question is still open", p.Gaps, err)
+	}
+	src, err := pg.UpsertSource(ctx, store.UpsertSourceParams{URL: "https://courts.example.gov/guide-" + t.Name(), Publisher: "State courts", Kind: "gov_guidance"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	add := store.Move{Kind: store.MoveAdd, Statement: store.IngestStatementParams{
+		BodyMD:      "The state courts' guide for renters says your landlord must try to rent the home again as soon as possible.",
+		ConceptSlug: "duty-to-mitigate",
+		Sources:     []store.IngestCitationParams{{SourceID: src.ID, Locator: "Can I break my lease?", Quote: "the landlord has a duty to re-rent the place as soon as possible", CheckedNow: true, CheckedBy: "test"}}}}
+	change := func(moves ...store.Move) store.Change {
+		return store.Change{PlaybookID: page, Check: "gap", By: store.ActorPageLoop, Session: "test-run", Role: store.RoleResearch, Moves: moves}
+	}
+	res, err := pg.ApplyChange(ctx, change(add))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Kept || !strings.Contains(res.Why, "below-tier") {
+		t.Fatalf("kept=%v why=%q; the guide statement alone still rests on guidance", res.Kept, res.Why)
+	}
+	res, err = pg.ApplyChange(ctx, change(add, store.Move{Kind: store.MoveTip, Key: store.KeyAdded, Advice: store.NoLawGuideNote}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Kept {
+		t.Fatalf("kept=%v why=%q; the guide statement with the note answers the question", res.Kept, res.Why)
+	}
+}

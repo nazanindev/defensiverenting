@@ -41,8 +41,8 @@ func TestTopicShapes(t *testing.T) {
 	if n := len(ev.Size.Extras); n != 4 {
 		t.Errorf("eviction has %d extras, want 4", n)
 	}
-	if n := len(ev.Advice); n != 6 {
-		t.Errorf("eviction uses %d tips and notes, want 6", n)
+	if n := len(ev.Advice); n != 7 {
+		t.Errorf("eviction uses %d tips and notes, want 7", n)
 	}
 	for _, q := range ev.Questions {
 		switch q.Slug {
@@ -64,8 +64,8 @@ func TestTopicShapes(t *testing.T) {
 	if m := bl[0].Missing(); len(m) != 0 {
 		t.Errorf("breaking a lease is missing %v", m)
 	}
-	if n := len(bl[0].Advice); n != 12 {
-		t.Errorf("breaking a lease uses %d tips and notes, want 12", n)
+	if n := len(bl[0].Advice); n != 13 {
+		t.Errorf("breaking a lease uses %d tips and notes, want 13", n)
 	}
 	if n := len(bl[0].Questions); n != 4 {
 		t.Errorf("breaking a lease has %d must-answer questions, want 4", n)

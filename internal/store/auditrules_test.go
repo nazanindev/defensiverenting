@@ -288,3 +288,49 @@ func TestPageAuditWhereAWarningSits(t *testing.T) {
 		t.Errorf("nothing names the step, note at the top: %v", got)
 	}
 }
+
+// Where two searches found no law and the state's own guide answers, a
+// statement may rest on the guide, with the site's note under it.
+func TestPageAuditGuideWhereNoLaw(t *testing.T) {
+	guide := []QualityCitation{{SourceKind: "gov_guidance", URL: "https://courts.example.gov/guide.pdf", Quote: "the landlord has a duty to re-rent the place as soon as possible", Checked: true}}
+	law := []QualityCitation{{SourceKind: "statute", URL: "https://law.example.gov/1", Locator: "§ 1", Quote: "the landlord shall return the deposit", Checked: true}}
+	in := AuditInput{
+		Language: "en", PageKind: "situation",
+		Guide: map[string]string{"duty-to-mitigate": "the state courts' guide"},
+		Statements: []AuditStatement{
+			{Key: "a", Concept: "duty-to-mitigate", Body: "The state courts' guide for renters says your landlord must try to rent the home again as soon as possible.", Citations: guide},
+			{Key: "b", Concept: "deposit-return-deadline", Body: "Your landlord must return your deposit.", Citations: law},
+		},
+	}
+	count := func(in AuditInput) map[string]int {
+		got := map[string]int{}
+		for _, f := range PageAuditChecks(in) {
+			if !f.Hint {
+				got[f.Code]++
+			}
+		}
+		return got
+	}
+	if got := count(in); got["below-tier"] != 1 {
+		t.Fatalf("a guide-only rule with no note: below-tier = %d, want 1 (%v)", got["below-tier"], got)
+	}
+	in.Notes = []AuditNote{{Slug: NoLawGuideNote, Kind: "page_note", StatementKey: "a"}}
+	if got := count(in); got["below-tier"] != 0 || got["note-misplaced"] != 0 {
+		t.Errorf("the note under the guide statement: %v", got)
+	}
+	// The note does not excuse a statement with no record behind it.
+	none := in
+	none.Guide = nil
+	if got := count(none); got["below-tier"] != 1 || got["note-misplaced"] != 1 {
+		t.Errorf("no record of two searches: %v", got)
+	}
+	// It sits under no other statement, and not at the top.
+	in.Notes[0].StatementKey = "b"
+	if got := count(in); got["note-misplaced"] != 1 || got["below-tier"] != 1 {
+		t.Errorf("the note under a statement that cites the law: %v", got)
+	}
+	in.Notes[0].StatementKey = ""
+	if got := count(in); got["note-misplaced"] != 1 {
+		t.Errorf("the note at the top: %v", got)
+	}
+}

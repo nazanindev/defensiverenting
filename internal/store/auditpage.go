@@ -173,6 +173,27 @@ func (pg *PG) auditPage(ctx context.Context, q rowQuerier, pageID int64) (pageAu
 	if err := lrows.Err(); err != nil {
 		return out, err
 	}
+	in.Guide = map[string]string{}
+	grows, err := q.Query(ctx, `
+		SELECT c.slug, g.guide FROM guide_answers g
+		JOIN jurisdictions j ON j.id = g.jurisdiction_id
+		JOIN concepts c ON c.id = g.concept_id
+		WHERE j.slug = $1`, placeSlug)
+	if err != nil {
+		return out, err
+	}
+	for grows.Next() {
+		var concept, guide string
+		if err := grows.Scan(&concept, &guide); err != nil {
+			grows.Close()
+			return out, err
+		}
+		in.Guide[concept] = guide
+	}
+	grows.Close()
+	if err := grows.Err(); err != nil {
+		return out, err
+	}
 
 	if err := fillAuditInputs(ctx, q, map[int64]*AuditInput{pageID: in}, []int64{pageID}); err != nil {
 		return out, err

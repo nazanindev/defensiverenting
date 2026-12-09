@@ -79,6 +79,10 @@ type AuditInput struct {
 	// found" record for.
 	Core  []AuditConcept
 	NoLaw map[string]bool
+	// Guide holds the concepts where two searches found no law for the
+	// place and the state's own guide answers the question: the guide, its
+	// address and its words. A statement on one may rest on the guide.
+	Guide map[string]string
 	// Shape is the topic's stored shape (ADR-036 D4): title pattern, caps,
 	// extras and tip use. Nil when the caller has none; then the shape
 	// checks are silent.
@@ -197,7 +201,11 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 
 	// Coverage: every core question answered, or recorded as no law found.
 	for _, c := range in.Gaps() {
-		add(AuditCoverage, "gap", 0, false, fmt.Sprintf("no statement answers %q (%s), and no record says the law was searched", c.Question, c.Slug))
+		detail := fmt.Sprintf("no statement answers %q (%s), and no record says the law was searched", c.Question, c.Slug)
+		if g := in.Guide[c.Slug]; g != "" {
+			detail = fmt.Sprintf("no statement answers %q (%s). Two searches found no law, and the state's own guide answers it: %s. Add a statement that says what the guide says and names the guide, cite the guide, and attach %q under it in the same change", c.Question, c.Slug, g, NoLawGuideNote)
+		}
+		add(AuditCoverage, "gap", 0, false, detail)
 	}
 
 	page := voice.Page{Warns: map[string]bool{}, Tips: map[string]bool{}, Plain: in.Plain}
@@ -215,9 +223,44 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 	for _, s := range in.Statements {
 		q.Statements = append(q.Statements, QualityStatement{Body: s.Body, Citations: s.Citations})
 	}
+	// A statement may rest on the state's own guide where two searches
+	// found no law (2026-12-09). The site's note that no law was found sits
+	// under it, and the note sits nowhere else.
+	guideNoteAt := map[string]bool{}
+	for _, n := range in.Notes {
+		if n.Slug == NoLawGuideNote {
+			guideNoteAt[n.StatementKey] = true
+		}
+	}
+	onGuide := func(s AuditStatement) bool {
+		if in.Guide[s.Concept] == "" || len(s.Citations) == 0 {
+			return false
+		}
+		best := noTier
+		for _, c := range s.Citations {
+			best = min(best, SourceTier(c.SourceKind))
+		}
+		return best == sourceTiers["gov_guidance"]
+	}
+	for i, s := range in.Statements {
+		if guideNoteAt[s.Key] && !onGuide(s) {
+			add(AuditWarnings, "note-misplaced", i+1, false,
+				fmt.Sprintf("the note %q sits under statement %d, which does not rest on the state's guide alone where two searches found no law: remove it", NoLawGuideNote, i+1))
+		}
+	}
+	if guideNoteAt[""] {
+		add(AuditWarnings, "note-misplaced", 0, false,
+			fmt.Sprintf("the note %q sits at the top of the page: it goes under the statement that rests on the state's guide, or it goes", NoLawGuideNote))
+	}
 	for _, c := range PageQualityChecks(q) {
 		if c.Code == "risks-paired" {
 			continue // said below, with the kind of warning
+		}
+		if c.Code == "below-tier" && c.Stmt > 0 && onGuide(in.Statements[c.Stmt-1]) {
+			if guideNoteAt[in.Statements[c.Stmt-1].Key] {
+				continue
+			}
+			c.Detail += fmt.Sprintf(". Two searches found no law here and the state's guide answers: attach %q under statement %d", NoLawGuideNote, c.Stmt)
 		}
 		add(auditGroupOf[c.Code], c.Code, c.Stmt, auditHints[c.Code], c.Detail)
 	}
@@ -699,6 +742,10 @@ func repeatsAdvice(body, advice string) string {
 // rent warning is backed by a state's source; the line that a court might
 // disagree is the site's own and follows it (000070).
 var notePairs = map[string]string{"leave-court-may-disagree": "leave-owe-short"}
+
+// NoLawGuideNote is the site's note under a statement that rests on the
+// state's own guide because no law was found.
+const NoLawGuideNote = "no-law-guide-says"
 
 // firstWithConcept is the position of the first statement tagged with one
 // of the concepts, or -1.
