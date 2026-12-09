@@ -80,7 +80,7 @@ Otherwise leave the page as it is and say in "left" what still fails: the statem
 const research = (p, before) => `You are the research agent for one page of the page loop. A fixer has already worked it and left this:
 
 ${(before && before.left) || 'The fixer did not report. Read the page.'}
-
+${p.lead ? `\nA lead for this page, from the session that started the run: ${p.lead}\nA lead is a place to look, not a source. Read it yourself and use it only if its words back the statement.\n` : ''}
 ${common(p)}
 
 Your token: ${p.research}
