@@ -334,3 +334,66 @@ func TestPageAuditGuideWhereNoLaw(t *testing.T) {
 		t.Errorf("the note at the top: %v", got)
 	}
 }
+
+// Where no law answers a question directly, the page carries the site's
+// note for that question: under the statement on what the law does give,
+// or at the top when the page has none.
+func TestPageAuditNoLawNotes(t *testing.T) {
+	shape := &TopicShape{Advice: []ShapeAdvice{
+		{Slug: "no-law-unsafe-home", Kind: "page_note", Use: "where_it_fits"},
+		{Slug: "no-law-new-renter", Kind: "page_note", Use: "where_it_fits"},
+	}}
+	shape.Size.MaxStatements, shape.Size.MaxWords, shape.Size.MaxStatementWords, shape.Size.MaxExtras = 12, 650, 75, 3
+	law := []QualityCitation{{SourceKind: "statute", URL: "https://law.example.gov/6-320", Locator: "§ 6-320", Quote: "the tenant may proceed to commence an action for damages", Checked: true}}
+	count := func(in AuditInput) map[string]int {
+		got := map[string]int{}
+		for _, f := range PageAuditChecks(in) {
+			if !f.Hint {
+				got[f.Code]++
+			}
+		}
+		return got
+	}
+	// Nothing near: the record is filed and the note goes at the top.
+	none := AuditInput{
+		Language: "en", PageKind: "situation", Shape: shape,
+		NoLaw:      map[string]bool{"duty-to-mitigate": true},
+		Statements: []AuditStatement{{Key: "a", Concept: "deposit-return-deadline", Body: "Your landlord must return your deposit.", Citations: law}},
+	}
+	if got := count(none); got["tip-missing"] != 1 {
+		t.Fatalf("a no-law record and no note: %v", got)
+	}
+	none.Notes = []AuditNote{{Slug: "no-law-new-renter", Kind: "page_note"}}
+	if got := count(none); got["tip-missing"] != 0 || got["note-misplaced"] != 0 {
+		t.Errorf("the note at the top: %v", got)
+	}
+	none.Notes[0].StatementKey = "a"
+	if got := count(none); got["note-misplaced"] != 1 {
+		t.Errorf("the note under a statement on another question: %v", got)
+	}
+	// Something near: a statement on what the law gives, the note under it.
+	near := AuditInput{
+		Language: "en", PageKind: "situation", Shape: shape,
+		Guide: map[string]string{"constructive-eviction": "the repair statute"},
+		Statements: []AuditStatement{
+			{Key: "a", Concept: "deposit-return-deadline", Body: "Your landlord must return your deposit.", Citations: law},
+			{Key: "b", Concept: "constructive-eviction", Body: "If your home is unsafe, give your landlord a written notice that lists each problem. The law gives your landlord 3 days to fix them. After that you may sue.", Citations: law},
+		},
+	}
+	if got := count(near); got["tip-missing"] != 1 {
+		t.Fatalf("a statement on what the law gives and no note: %v", got)
+	}
+	near.Notes = []AuditNote{{Slug: "no-law-unsafe-home", Kind: "page_note", StatementKey: "b"}}
+	if got := count(near); got["tip-missing"] != 0 || got["note-misplaced"] != 0 {
+		t.Errorf("the note under that statement: %v", got)
+	}
+	near.Notes[0].StatementKey = ""
+	if got := count(near); got["note-misplaced"] != 1 {
+		t.Errorf("the note at the top when a statement is there for it: %v", got)
+	}
+	// No record of two searches: the note has no place on the page.
+	near.Guide = nil
+	if got := count(near); got["note-misplaced"] != 1 {
+		t.Errorf("the note with no record behind it: %v", got)
+	}
+}

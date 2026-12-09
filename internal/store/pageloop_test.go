@@ -1259,3 +1259,29 @@ func TestPageLoop_anAddCanGoFirst(t *testing.T) {
 		t.Fatalf("bodies = %q; the new statement is first", got)
 	}
 }
+
+// A page that stuck on a fault in the command can be taken up again by
+// the session once the fault is fixed. It says what was fixed.
+func TestPageLoop_retryAfterAFixInTheCommand(t *testing.T) {
+	pg, page, _, _ := loopPage(t)
+	ctx := context.Background()
+	if err := pg.RetryAfterFix(ctx, page, "an add can go first"); err == nil {
+		t.Fatal("a page that is not stuck was retried")
+	}
+	if _, err := pg.Pool().Exec(ctx, `UPDATE page_work SET stuck_reason = 'The add could not be placed.', stuck_at = NOW() WHERE playbook_id = $1`, page); err != nil {
+		t.Fatal(err)
+	}
+	if err := pg.RetryAfterFix(ctx, page, " "); err == nil {
+		t.Fatal("a retry with no reason was taken")
+	}
+	if err := pg.RetryAfterFix(ctx, page, "an add can go first"); err != nil {
+		t.Fatal(err)
+	}
+	var stuck, by string
+	if err := pg.Pool().QueryRow(ctx, `SELECT stuck_reason, retry_by FROM page_work WHERE playbook_id = $1`, page).Scan(&stuck, &by); err != nil {
+		t.Fatal(err)
+	}
+	if stuck != "" || !strings.Contains(by, "an add can go first") {
+		t.Fatalf("stuck=%q by=%q", stuck, by)
+	}
+}

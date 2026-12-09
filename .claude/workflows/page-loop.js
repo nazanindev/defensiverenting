@@ -107,13 +107,14 @@ const checker = (p, slugs) => `You make a second, separate search of the law for
 Topic: ${topic}. Place: ${p.place}. Page id: ${p.page}.
 Questions, by concept slug: ${slugs.join(', ')}. Their wording is in: ${cmd} shape ${topic} -json
 
-For each question, find out whether the law of ${p.place} says anything on it for a person renting a home. Search the statutes, the court opinions and the state's own guidance yourself, following the citation-research skill. You are not told what anyone else found, and you do not look at the page or its history. A source about a commercial lease or farm land does not count.
+For each question, find out whether the law of ${p.place} says anything on it for a person renting a home. Search the statutes, the court opinions and the state's own guidance yourself, following the citation-research skill. You are not told what anyone else found, and you do not look at the page or its history. A source about a commercial lease or farm land does not count. A ruling on a business lease is not law for a rented home, even when the court's words are general: with nothing else, that is "none".
 
 Then, for each question:
 - You found nothing: ${cmd} loop nolaw-check ${p.page} -token ${p.checker} -concept <slug> -result none -searched "<every place you searched; separated by semicolons>"
 - You found law: ${cmd} loop nolaw-check ${p.page} -token ${p.checker} -concept <slug> -result found -searched "<...>" -note "<the source, its address, and the words that answer the question>"
 
 - You found no statute and no court ruling on a rented home, and a guide the state itself publishes for renters answers the question (a court's self-help booklet, an attorney general's manual, a state agency's guide; not a legal aid or other nonprofit page, and not a city's): ${cmd} loop nolaw-check ${p.page} -token ${p.checker} -concept <slug> -result guide -searched "<...>" -note "<the guide, its address, and its words that answer the question>"
+- You found no law that answers the question, and a statute or a ruling on a rented home gives the renter something else for the same problem (for example a right to sue for repairs, where the question is whether the renter may move out): ${cmd} loop nolaw-check ${p.page} -token ${p.checker} -concept <slug> -result near -searched "<...>" -note "<the source, its address, and its words>"
 
 Say "found" only for a source you read. If in doubt whether it covers a renter's home, say found and say why in the note: a person decides.
 A command that refuses says why. Do not look for a way around a refusal. Work only through these commands.`
@@ -123,7 +124,7 @@ const CHECK = {
   properties: {
     none: { type: 'array', items: { type: 'string' }, description: 'concept slugs you also found no law for' },
     found: { type: 'array', items: { type: 'string' }, description: 'concept slugs you found law for' },
-    guide: { type: 'array', items: { type: 'string' }, description: 'concept slugs with no law where you recorded the state\'s own guide' },
+    guide: { type: 'array', items: { type: 'string' }, description: 'concept slugs with no law where you recorded the state\'s own guide or the nearest law (-result guide or near)' },
     refused: { type: 'string' },
   },
   required: ['none', 'found'],
@@ -161,9 +162,14 @@ const results = await pipeline(
   async (prev, p) => {
     // Where the second search recorded the state's own guide, the gap now
     // says what to add. The research agent adds it.
-    const slugs = (prev.check && prev.check.guide) || []
-    if (!slugs.length) return prev
-    const left = `A second search found no law for ${slugs.join(', ')} and recorded the state's own guide. The gap check on the page now names the guide and says what to add: a statement that says what the guide says and names who publishes it (the state courts' guide, the attorney general's guide; no state name), citing the guide as government guidance, with the note it names attached under it in the same change. Do that, then finish the page as usual.`
+    const near = (prev.check && prev.check.guide) || []
+    const none = (prev.check && prev.check.none) || []
+    if (!near.length && !none.length) return prev
+    const left = [
+      near.length ? `A second search found no law that answers ${near.join(', ')} directly and recorded the nearest official source. The gap check on the page now names it and says what to add: a statement on that source, with the note the check names attached under it in the same change. For the state's own guide, the statement says what the guide says and names who publishes it (the state courts' guide, the attorney general's guide; no state name) and cites it as government guidance. For a statute, it says what the statute gives the renter and no more.` : '',
+      none.length ? `A second search also found no law for ${none.join(', ')}, and the record is filed. The page may now fail tip-missing for the note that tells the renter no law was found: attach the note the check names at the top of the page.` : '',
+      'Do that, then finish the page as usual.',
+    ].filter(Boolean).join(' ')
     const r = await agent(research(p, { left }), { label: `guide ${p.place}`, phase: 'Research', schema: RESULT })
     return { ...prev, research: r }
   },

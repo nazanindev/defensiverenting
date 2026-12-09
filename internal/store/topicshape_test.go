@@ -64,8 +64,8 @@ func TestTopicShapes(t *testing.T) {
 	if m := bl[0].Missing(); len(m) != 0 {
 		t.Errorf("breaking a lease is missing %v", m)
 	}
-	if n := len(bl[0].Advice); n != 13 {
-		t.Errorf("breaking a lease uses %d tips and notes, want 13", n)
+	if n := len(bl[0].Advice); n != 15 {
+		t.Errorf("breaking a lease uses %d tips and notes, want 15", n)
 	}
 	if n := len(bl[0].Questions); n != 4 {
 		t.Errorf("breaking a lease has %d must-answer questions, want 4", n)

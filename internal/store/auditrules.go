@@ -203,7 +203,10 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 	for _, c := range in.Gaps() {
 		detail := fmt.Sprintf("no statement answers %q (%s), and no record says the law was searched", c.Question, c.Slug)
 		if g := in.Guide[c.Slug]; g != "" {
-			detail = fmt.Sprintf("no statement answers %q (%s). Two searches found no law, and the state's own guide answers it: %s. Add a statement that says what the guide says and names the guide, cite the guide, and attach %q under it in the same change", c.Question, c.Slug, g, NoLawGuideNote)
+			detail = fmt.Sprintf("no statement answers %q (%s). Two searches found no law that answers it directly, and recorded the nearest official source: %s. Add a statement on that source, with a note under it in the same change. If the source is the state's own guide: say what the guide says, name who publishes it, cite the guide, and attach %q.", c.Question, c.Slug, g, NoLawGuideNote)
+			if n := noLawNotes[c.Slug]; n != "" {
+				detail += fmt.Sprintf(" If it is a statute or a ruling on a rented home: say what it gives the renter and no more, cite it, and attach %q.", n)
+			}
 		}
 		add(AuditCoverage, "gap", 0, false, detail)
 	}
@@ -251,6 +254,63 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 	if guideNoteAt[""] {
 		add(AuditWarnings, "note-misplaced", 0, false,
 			fmt.Sprintf("the note %q sits at the top of the page: it goes under the statement that rests on the state's guide, or it goes", NoLawGuideNote))
+	}
+	// What a page says when no law answers a question directly (decided
+	// 2026-12-09): the site's note for that question. It sits under the
+	// statement on what the law does give, when two searches recorded one.
+	// It sits at the top when the place has a "no law found" record and so
+	// no statement. It sits nowhere else.
+	uses := map[string]bool{}
+	if in.Shape != nil {
+		for _, a := range in.Shape.Advice {
+			uses[a.Slug] = a.Use != "never"
+		}
+	}
+	noteKey := map[string]string{}
+	noteOn := map[string]bool{}
+	for _, n := range in.Notes {
+		noteKey[n.Slug], noteOn[n.Slug] = n.StatementKey, true
+	}
+	concepts := make([]string, 0, len(noLawNotes))
+	for c := range noLawNotes {
+		concepts = append(concepts, c)
+	}
+	slices.Sort(concepts)
+	for _, concept := range concepts {
+		slug := noLawNotes[concept]
+		if !uses[slug] && !noteOn[slug] {
+			continue
+		}
+		i := firstWithConcept(in.Statements, []string{concept})
+		onLaw := false
+		if i >= 0 {
+			best := noTier
+			for _, c := range in.Statements[i].Citations {
+				best = min(best, SourceTier(c.SourceKind))
+			}
+			onLaw = best <= sourceTiers["court_ruling"]
+		}
+		switch {
+		case in.NoLaw[concept] && i < 0:
+			if !noteOn[slug] {
+				add(AuditWarnings, "tip-missing", 0, false,
+					fmt.Sprintf("two searches found no law for %s and the page says nothing on it: attach %q at the top of the page (a tip move with no key)", concept, slug))
+			} else if noteKey[slug] != "" {
+				add(AuditWarnings, "note-misplaced", 0, false,
+					fmt.Sprintf("the note %q goes at the top of the page: no statement here answers %s", slug, concept))
+			}
+		case in.Guide[concept] != "" && onLaw:
+			if !noteOn[slug] {
+				add(AuditWarnings, "tip-missing", i+1, false,
+					fmt.Sprintf("two searches found no law that answers %s directly, and statement %d says what the law does give: attach %q under statement %d", concept, i+1, slug, i+1))
+			} else if noteKey[slug] != in.Statements[i].Key {
+				add(AuditWarnings, "note-misplaced", i+1, false,
+					fmt.Sprintf("the note %q goes under statement %d, which says what the law does give", slug, i+1))
+			}
+		case noteOn[slug]:
+			add(AuditWarnings, "note-misplaced", 0, false,
+				fmt.Sprintf("the page carries %q, and no record says two searches found no law for %s: remove it", slug, concept))
+		}
 	}
 	for _, c := range PageQualityChecks(q) {
 		if c.Code == "risks-paired" {
@@ -746,6 +806,13 @@ var notePairs = map[string]string{"leave-court-may-disagree": "leave-owe-short"}
 // NoLawGuideNote is the site's note under a statement that rests on the
 // state's own guide because no law was found.
 const NoLawGuideNote = "no-law-guide-says"
+
+// noLawNotes is the site's note for each question, by concept, that a page
+// carries when no law answers the question directly.
+var noLawNotes = map[string]string{
+	"constructive-eviction": "no-law-unsafe-home",
+	"duty-to-mitigate":      "no-law-new-renter",
+}
 
 // firstWithConcept is the position of the first statement tagged with one
 // of the concepts, or -1.

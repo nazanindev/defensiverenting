@@ -59,6 +59,14 @@ func loop(ctx context.Context, pg *store.PG, args []string) {
 		loopRelease(ctx, pg, args[1:])
 	case "hold":
 		loopHold(ctx, pg, args[1:])
+	case "retry":
+		fs := flag.NewFlagSet("loop retry", flag.ExitOnError)
+		reason := fs.String("reason", "", "what was fixed in the command since the page stuck")
+		id := idAndFlags(fs, args[1:])
+		if err := pg.RetryAfterFix(ctx, id, *reason); err != nil {
+			fatal(err)
+		}
+		fmt.Printf("page %d is no longer stuck; the next run can take it\n", id)
 	case "nolaw":
 		loopNoLaw(ctx, pg, args[1:])
 	case "nolaw-check":
@@ -636,19 +644,19 @@ func loopNoLawCheck(ctx context.Context, pg *store.PG, args []string) {
 	fs := flag.NewFlagSet("loop nolaw-check", flag.ExitOnError)
 	token := fs.String("token", "", "the checker token")
 	concept := fs.String("concept", "", "the question's concept slug")
-	result := fs.String("result", "", "none: you found no law either; found: you found law on the question; guide: you found no law, and the state's own guide for renters answers the question")
+	result := fs.String("result", "", "none: you found no law either; found: you found law on the question; guide: you found no law, and the state's own guide for renters answers the question; near: you found no law that answers the question, and a statute or a ruling on a rented home gives the renter something else for the same problem")
 	searched := fs.String("searched", "", "every place searched, separated by semicolons")
-	note := fs.String("note", "", "with -result found or guide: the source, its address and what it says")
+	note := fs.String("note", "", "with -result found, guide or near: the source, its address and what it says")
 	id := idAndFlags(fs, args)
-	if *result == "guide" {
+	if *result == "guide" || *result == "near" {
 		if err := pg.CheckNoLawGuide(ctx, id, *token, *concept, strings.Split(*searched, ";"), *note); err != nil {
 			fatal(err)
 		}
-		fmt.Printf("page %d: no law found for %s, and the state's guide is on record; the page may now say what the guide says\n", id, *concept)
+		fmt.Printf("page %d: no law found for %s, and the nearest official source is on record; the page may now say what it says\n", id, *concept)
 		return
 	}
 	if *result != "none" && *result != "found" {
-		fatal(errors.New("loop nolaw-check: -result is none, found or guide"))
+		fatal(errors.New("loop nolaw-check: -result is none, found, guide or near"))
 	}
 	filed, err := pg.CheckNoLaw(ctx, id, *token, *concept, *result == "found", strings.Split(*searched, ";"), *note)
 	if err != nil {

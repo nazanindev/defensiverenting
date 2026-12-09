@@ -1011,6 +1011,27 @@ func (pg *PG) RequestRetry(ctx context.Context, playbookID int64, note, by strin
 	})
 }
 
+// RetryAfterFix lets the session that runs the loop take a stuck page up
+// again when the page stuck on a fault in the command, not on the page
+// (decided 2026-12-09). The reason says what was fixed, and it is kept as
+// who asked. A page that stuck on its content still waits for a person.
+func (pg *PG) RetryAfterFix(ctx context.Context, playbookID int64, reason string) error {
+	reason = strings.TrimSpace(reason)
+	if reason == "" {
+		return errors.New("say what was fixed in the command")
+	}
+	tag, err := pg.pool.Exec(ctx, `
+		UPDATE page_work SET retry_at = NOW(), retry_by = $2, stuck_reason = '', stuck_at = NULL
+		WHERE playbook_id = $1 AND stuck_reason <> ''`, playbookID, ActorPageLoop+": "+reason)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("page %d is not recorded as stuck", playbookID)
+	}
+	return nil
+}
+
 // HoldPage parks a page on purpose (D5): a reason, and a date to look again
 // when there is one. A hold is a page flag, so it also holds the page from
 // publishing and is lifted by closing the flag.
