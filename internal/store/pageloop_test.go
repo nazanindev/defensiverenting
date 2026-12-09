@@ -1231,6 +1231,30 @@ func TestPageLoop_theStatesGuideAnswersWhereNoLawDoes(t *testing.T) {
 	if !res.Kept {
 		t.Fatalf("kept=%v why=%q; the guide statement with the note answers the question", res.Kept, res.Why)
 	}
+	// The topic list reads the same record as the page does.
+	var topic string
+	if err := pg.Pool().QueryRow(ctx, `SELECT t.slug FROM playbooks pb JOIN topics t ON t.id = pb.topic_id WHERE pb.id = $1`, page).Scan(&topic); err != nil {
+		t.Fatal(err)
+	}
+	grid, err := pg.AuditTopic(ctx, topic)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := false
+	for _, row := range grid.Rows {
+		if row.PageID != page {
+			continue
+		}
+		seen = true
+		for _, f := range row.Findings {
+			if f.Code == "note-misplaced" || (f.Code == "below-tier" && strings.Contains(f.Detail, "government guidance")) {
+				t.Errorf("the topic list fails the guide statement: %s: %s", f.Code, f.Detail)
+			}
+		}
+	}
+	if !seen {
+		t.Fatal("the page is not in the topic's audit")
+	}
 }
 
 // An add can go first on the page: a page may have no statement yet in its
