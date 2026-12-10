@@ -575,7 +575,14 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 		n := i + 1
 		body := strings.TrimSpace(s.Body)
 		if !sharedStatement(s.Citations) {
-			words += len(strings.Fields(body))
+			n := len(strings.Fields(body))
+			// A special protections statement may run long (MaxSpecialWords).
+			// The extra words are not counted against the page, so the
+			// allowance does not crowd out the common case.
+			if in.Shape != nil && s.Stage == StageSpecial && in.Shape.Size.MaxStatementWords > 0 {
+				n = min(n, in.Shape.Size.MaxStatementWords)
+			}
+			words += n
 		}
 		if voice.BareDeadline(body) {
 			add(AuditActionable, "deadline-shape", n, false,
@@ -666,10 +673,17 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 		keptOnce := map[string]bool{}
 		for i, s := range in.Statements {
 			n := len(strings.Fields(s.Body))
-			if sh.Size.MaxStatementWords > 0 && n > sh.Size.MaxStatementWords {
+			maxWords := sh.Size.MaxStatementWords
+			if maxWords > 0 && s.Stage == StageSpecial {
+				// Four statements hold every protection a state gives. At
+				// the usual length they dropped what a renter must do to
+				// qualify (decided 2026-12-10).
+				maxWords = max(maxWords, MaxSpecialWords)
+			}
+			if maxWords > 0 && n > maxWords {
 				longDefense = longDefense || neverCut[s.Concept]
 				add(AuditShape, "statement-over-words", i+1, neverCut[s.Concept],
-					fmt.Sprintf("statement %d runs %d words; the topic allows %d", i+1, n, sh.Size.MaxStatementWords))
+					fmt.Sprintf("statement %d runs %d words; the topic allows %d", i+1, n, maxWords))
 			}
 			stage, isMust := must[s.Concept]
 			if sharedStatement(s.Citations) {
@@ -735,12 +749,19 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 				if first == 0 {
 					first = i + 1
 				}
-				if tellsAStep(s.Body) || tipped[s.Key] {
+				// Where the question is whether the renter may leave, a
+				// tip is not enough: the renter needs the step the law
+				// sets (decided 2026-12-10).
+				if tellsAStep(s.Body) || (tipped[s.Key] && !stepFromLaw[q.Slug]) {
 					acts = true
 					break
 				}
 			}
-			if first > 0 && !acts {
+			switch {
+			case first > 0 && !acts && stepFromLaw[q.Slug]:
+				add(AuditActionable, "section-no-step", first, false,
+					fmt.Sprintf("the section %q says when the renter may leave and gives no step. Add what the law says the renter does (who to tell, what to send, how long the landlord gets), from a source. A tip does not count here. If the law sets no step, record the page as stuck and say so", q.Stage))
+			case first > 0 && !acts:
 				add(AuditActionable, "section-no-step", first, false,
 					fmt.Sprintf("the section %q tells the renter nothing to do: no statement in it gives a step and none carries a tip. Add the step the law gives (who to tell, what to send, by when), from a source. If the law gives none, attach a tip that fits statement %d", q.Stage, first))
 			}
@@ -862,7 +883,13 @@ const NoLawGuideNote = "no-law-guide-says"
 const (
 	StageSpecial = "Special protections"
 	MaxSpecial   = 4
+	// MaxSpecialWords is how long one of those statements may run.
+	MaxSpecialWords = 110
 )
+
+// stepFromLaw is the questions whose section needs a step in a statement:
+// a tip under one is not enough.
+var stepFromLaw = map[string]bool{"constructive-eviction": true}
 
 // noLawNotes is the site's note for each question, by concept, that a page
 // carries when no law answers the question directly.

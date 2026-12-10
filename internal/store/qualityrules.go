@@ -156,7 +156,7 @@ var stepVerb = regexp.MustCompile(`^(?:\*\*)?(?:Write|Send|Keep|Ask|Call|Take|Ge
 // court." The condition is stripped before the verb is looked for.
 var (
 	sentenceEnd = regexp.MustCompile(`[.!?]\s+`)
-	condition   = regexp.MustCompile(`^(?:If|When|Whenever|Before|After|Once|Unless|Until|While|To [a-z][^,]*|For [a-z][^,]*)\b[^,]*,\s*(?:then\s+)?`)
+	condition   = regexp.MustCompile(`^(?:If|When|Whenever|Before|After|Once|Unless|Until|While|First|Then|Next|Also|To [a-z][^,]*|For [a-z][^,]*)\b[^,]*,\s*(?:then\s+)?`)
 )
 
 // tellsAStep reports whether any sentence of a statement tells the renter

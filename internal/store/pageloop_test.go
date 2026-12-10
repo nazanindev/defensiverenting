@@ -1349,3 +1349,35 @@ func TestPageLoop_aLockedStatementCanTakeAnOpenQuestion(t *testing.T) {
 		t.Fatalf("gaps = %+v err=%v", p.Gaps, err)
 	}
 }
+
+// A merge that names no question keeps the question of the statement it
+// merges into.
+func TestPageLoop_aMergeKeepsTheQuestion(t *testing.T) {
+	pg, page, keys, cite := loopPage(t)
+	ctx := context.Background()
+	if _, err := pg.Pool().Exec(ctx, `
+		UPDATE statements SET concept_id = (SELECT id FROM concepts WHERE slug = 'forwarding-address')
+		WHERE key = ANY($1::uuid[])`, []string{keys[0], keys[2]}); err != nil {
+		t.Fatal(err)
+	}
+	overSize(t, pg, page)
+	res, err := pg.ApplyChange(ctx, pageMove(page, store.RoleResearch, "over-statements", store.Move{
+		Kind: store.MoveMerge, Key: keys[0], MergeKey: keys[2],
+		Statement: store.IngestStatementParams{BodyMD: "Give your landlord your new address in writing. Your landlord must then return your deposit.", Sources: []store.IngestCitationParams{cite}}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Kept {
+		t.Fatalf("kept=%v why=%q", res.Kept, res.Why)
+	}
+	var concept string
+	if err := pg.Pool().QueryRow(ctx, `
+		SELECT COALESCE(c.slug, '') FROM statements s LEFT JOIN concepts c ON c.id = s.concept_id
+		JOIN playbook_statements ps ON ps.statement_id = s.id
+		WHERE ps.playbook_id = $1 AND s.key = $2::uuid`, page, keys[0]).Scan(&concept); err != nil {
+		t.Fatal(err)
+	}
+	if concept != "forwarding-address" {
+		t.Fatalf("concept = %q; the merged statement keeps its question", concept)
+	}
+}

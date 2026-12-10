@@ -314,6 +314,12 @@ func (pg *PG) ApplyChange(ctx context.Context, c Change) (ChangeResult, error) {
 				}
 				st := m.Statement
 				st.Key, st.Language = m.Key, params.Language
+				// A merge that names no question keeps the one the first
+				// statement answers. Without this the merged statement lost
+				// its label and was counted as an extra.
+				if st.ConceptSlug == "" && st.TopicRefSlug == "" {
+					st.ConceptSlug, st.TopicRefSlug = current[i].ConceptSlug, current[i].TopicRefSlug
+				}
 				merged := append([]IngestStatementParams{st}, followersOf(m.Followers, params.Language, stage)...)
 				next := make([]IngestStatementParams, 0, len(current)+len(m.Followers))
 				for k, s := range current {

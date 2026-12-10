@@ -462,11 +462,30 @@ func TestPageAuditSpecialCapAndSectionStep(t *testing.T) {
 	if got["section-no-step"] != 1 {
 		t.Errorf("a section with no step and no tip: section-no-step = %d, want 1 (%v)", got["section-no-step"], got)
 	}
-	// At the cap, and with a tip under the statement, both pass.
+	// At the cap the section passes. A tip is not a step where the
+	// question is whether the renter may leave.
 	in.Statements = in.Statements[:len(in.Statements)-1]
 	in.Notes = []AuditNote{{Slug: "write-down-the-problem", Kind: "tip", StatementKey: "a"}}
-	if got := count(in); got["over-special"] != 0 || got["section-no-step"] != 0 {
+	if got := count(in); got["over-special"] != 0 || got["section-no-step"] != 1 {
 		t.Errorf("at the cap with a tip: %v", got)
+	}
+	// On another question's section a tip is enough.
+	other := in
+	other.Shape = &TopicShape{Questions: []ShapeQuestion{{Slug: "duty-to-mitigate", Stage: "When you can leave early"}}}
+	other.Shape.Size = shape.Size
+	if got := count(other); got["section-no-step"] != 0 {
+		t.Errorf("a tip under a statement on another question: %v", got)
+	}
+	// A special protections statement may run to MaxSpecialWords.
+	long := in
+	long.Statements = slices.Clone(in.Statements)
+	long.Statements[1].Body = strings.Repeat("Send your landlord a written notice. ", 16)
+	if got := count(long); got["statement-over-words"] != 0 {
+		t.Errorf("a %d-word special statement: %v", len(strings.Fields(long.Statements[1].Body)), got)
+	}
+	long.Statements[0].Body = strings.Repeat("Send your landlord a written notice. ", 16)
+	if got := count(long); got["statement-over-words"] != 1 {
+		t.Errorf("a long statement outside the section: %v", got)
 	}
 	// A step in the statement's own words passes too.
 	in.Notes = nil
