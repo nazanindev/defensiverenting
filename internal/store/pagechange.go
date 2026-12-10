@@ -947,7 +947,13 @@ func openTodoKeys(ctx context.Context, q rowQuerier, playbookID int64) (map[stri
 		FROM playbook_statements ps
 		JOIN statements s ON s.id = ps.statement_id
 		JOIN statement_proposals sp ON sp.statement_key = s.key AND sp.status = 'pending' AND sp.reason = $2
-		WHERE ps.playbook_id = $1`, playbookID, ReasonReviewerFlag)
+		WHERE ps.playbook_id = $1
+		UNION
+		-- A page to-do names the statements it is about. They are open
+		-- to a change that does the to-do, like a to-do on the statement.
+		SELECT DISTINCT k::text
+		FROM page_flags f, unnest(f.keys) AS k
+		WHERE f.playbook_id = $1 AND f.status = 'open' AND f.kind = $3`, playbookID, ReasonReviewerFlag, PageFlagTodo)
 	if err != nil {
 		return nil, err
 	}

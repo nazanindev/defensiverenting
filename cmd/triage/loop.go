@@ -59,6 +59,28 @@ func loop(ctx context.Context, pg *store.PG, args []string) {
 		loopRelease(ctx, pg, args[1:])
 	case "hold":
 		loopHold(ctx, pg, args[1:])
+	case "todo":
+		// A to-do the session leaves for the loop on a draft: work a check
+		// cannot see, such as a merged statement that dropped a fact. The
+		// loop does it by a change that names it.
+		fs := flag.NewFlagSet("loop todo", flag.ExitOnError)
+		keys := fs.String("keys", "", "the statements it is about, separated by commas")
+		note := fs.String("note", "", "what to do")
+		id := idAndFlags(fs, args[1:])
+		if strings.TrimSpace(*note) == "" {
+			fatal(errors.New("loop todo: say what to do, with -note"))
+		}
+		var ks []string
+		for _, k := range strings.Split(*keys, ",") {
+			if k = strings.TrimSpace(k); k != "" {
+				ks = append(ks, k)
+			}
+		}
+		flagID, _, err := pg.FilePageFlag(ctx, id, store.PageFlagTodo, *note, ks, store.ActorPageLoop)
+		if err != nil {
+			fatal(err)
+		}
+		fmt.Printf("page %d: to-do %d filed on %d statement(s)\n", id, flagID, len(ks))
 	case "retry":
 		fs := flag.NewFlagSet("loop retry", flag.ExitOnError)
 		reason := fs.String("reason", "", "what was fixed in the command since the page stuck")

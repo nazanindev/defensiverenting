@@ -808,3 +808,12 @@ func TestStripRepeated_takesOutOnlyTheRepeatedSentence(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+// A statement that sends the renter to the city's building office names
+// the inspector step, whatever the office is called.
+func TestNeedsWarningForABuildingOffice(t *testing.T) {
+	body := "Send your landlord a written request to fix the problem. If it is not fixed within 10 days after you report it, file a complaint with the D.C. Department of Buildings (DOB). DOB inspects and sends your landlord a notice if it finds violations."
+	if got := NeedsWarning("en", body); got != "condemn" {
+		t.Errorf("NeedsWarning = %q, want condemn", got)
+	}
+}

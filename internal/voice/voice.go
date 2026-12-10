@@ -218,7 +218,7 @@ var enRuleset = ruleset{
 	awardToYou:      regexp.MustCompile(`(?i)\b(pay|pays|paid|owes?|award|give)s? you\b|\byou (can|may|could|might) (also )?(get|recover|collect|win|receive|be owed|sue)\b`),
 	awardWin:        regexp.MustCompile(`(?i)\b(if|when|only if) (you|the court|a court|a judge|the (agency|commission)) (win|wins|finds|rules|decides|orders)|\bwin (your|the) case\b`),
 	awardPaid:       regexp.MustCompile(`(?i)\b(landlord|they) (actually )?pays?\b|\bcollect(ing)? (the|this|that) money\b|\bget paid\b`),
-	inspectStep:     regexp.MustCompile(`(?i)\b(call|ask|request|report|contact|file a complaint with|complain to)\b[^.]{0,80}\b(inspect(or|ion)s?|code enforcement|code office|code department|building department|health department|housing code)\b`),
+	inspectStep:     regexp.MustCompile(`(?i)\b(call|ask|request|report|contact|file a complaint with|complain to)\b(?:D\.C\.|[^.]){0,80}\b(inspect(or|ion)s?|code enforcement|code office|code department|building department|department of buildings|health department|housing code)\b`),
 	inspectWarning:  regexp.MustCompile(`(?i)\b(condemn(s|ed)?|order (everyone|you) (to leave|out)|make everyone leave|unfit to live in|have to move out|must move out)`),
 	riskWarning:     regexp.MustCompile(`(?i)\b(you (can|could|may|might|would) (still |then )?owe|risks?\b|risky|sue you|evict you|eviction case|legal help|lawyer|legal aid|take (legal action|you to court)|court (later )?(rules|disagrees|decides))`),
 	moneyWord:       regexp.MustCompile(`(?i)\b(deposit|rent|damages|amount|penalty)\b`),
@@ -662,6 +662,9 @@ type Page struct {
 	// Plain says the page's topic uses the plain layout (the Arizona
 	// pattern), switched on per topic.
 	Plain bool
+	// Long says the statement being checked may run to PlainLongWords: it
+	// sits in a section the topic's shape lets run longer.
+	Long bool
 }
 
 // repeatedWarning is a warning sentence a statement carried before the page
@@ -855,6 +858,9 @@ func NeedsWarning(lang, text string) string {
 // by splitting.
 const PlainMaxWords = 75
 
+// PlainLongWords caps a statement in a section the shape lets run longer.
+const PlainLongWords = 110
+
 // sectionRef is a code section named in statement text. The source chip
 // names the section; the sentence says what it does.
 var sectionRef = regexp.MustCompile(`(?i)\b(?:A\.R\.S\.|MCL|RCW|W\.S\.|G\.S\.|O\.C\.G\.A\.|N\.J\.S\.A\.|ORS|KRS|ILCS|Utah Code|U\.S\.C\.|C\.F\.R\.|section|sections|subsection|§)\s*\d[\w.\-()]*`)
@@ -873,8 +879,12 @@ func plainViolations(lang, text string, page Page) []string {
 		return nil
 	}
 	var out []string
-	if n := len(wordRe.FindAllString(text, -1)); n > PlainMaxWords {
-		out = append(out, fmt.Sprintf("statement runs %d words (max %d on a plain-layout page): keep only the rule the renter acts on, or move a habit to a tip; merge or cut before you split, the page holds at most 12 statements", n, PlainMaxWords))
+	maxWords := PlainMaxWords
+	if page.Long {
+		maxWords = PlainLongWords
+	}
+	if n := len(wordRe.FindAllString(text, -1)); n > maxWords {
+		out = append(out, fmt.Sprintf("statement runs %d words (max %d on a plain-layout page): keep only the rule the renter acts on, or move a habit to a tip; merge or cut before you split, the page holds at most 12 statements", n, maxWords))
 	}
 	if m := sectionRef.FindString(text); m != "" {
 		out = append(out, fmt.Sprintf("%q names a code section: the source chip names it; say what the rule does, like \"the repair law\"", m))

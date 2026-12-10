@@ -494,3 +494,29 @@ func TestPageAuditSpecialCapAndSectionStep(t *testing.T) {
 		t.Errorf("a statement that gives a step: %v", got)
 	}
 }
+
+// The plain-layout word cap gives a special protections statement the same
+// room the shape does.
+func TestPageAuditSpecialStatementMayRunLong(t *testing.T) {
+	shape := &TopicShape{Questions: []ShapeQuestion{{Slug: "early-termination-rights", Stage: StageSpecial}}}
+	shape.Size.MaxStatements, shape.Size.MaxWords, shape.Size.MaxStatementWords, shape.Size.MaxExtras = 12, 650, 75, 3
+	law := []QualityCitation{{SourceKind: "statute", URL: "https://law.example.gov/1", Locator: "§ 1", Quote: "the tenant may terminate the rental agreement", Checked: true}}
+	body := strings.TrimSpace(strings.Repeat("Send your landlord a written notice. ", 16))
+	runs := func(stage string) int {
+		in := AuditInput{Language: "en", PageKind: "situation", Plain: true, Shape: shape,
+			Statements: []AuditStatement{{Key: "a", Concept: "early-termination-rights", Stage: stage, Body: body, Citations: law}}}
+		n := 0
+		for _, f := range PageAuditChecks(in) {
+			if strings.Contains(f.Detail, "words") && (f.Code == "voice" || f.Code == "statement-over-words") {
+				n++
+			}
+		}
+		return n
+	}
+	if n := runs(StageSpecial); n != 0 {
+		t.Errorf("a 96-word special protections statement: %d word-cap failures, want 0", n)
+	}
+	if n := runs("How to leave"); n == 0 {
+		t.Error("a 96-word statement outside the section passed the word caps")
+	}
+}

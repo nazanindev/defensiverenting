@@ -614,7 +614,10 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 		if m := voice.SectionRef(body); m != "" {
 			add(AuditShape, "section-number", n, false, fmt.Sprintf("statement %d names a code section (%q): the source line names it", n, m))
 		}
-		for _, v := range voice.LintOn(in.Language, map[string]string{"body_md": body}, page) {
+		// A special protections statement may run longer (MaxSpecialWords).
+		stPage := page
+		stPage.Long = in.Shape != nil && s.Stage == StageSpecial
+		for _, v := range voice.LintOn(in.Language, map[string]string{"body_md": body}, stPage) {
 			// The risk rules are said once, under warnings.
 			if strings.Contains(v, "a court judges only afterwards") || strings.Contains(v, "tells the renter they owe nothing") {
 				continue
@@ -884,7 +887,7 @@ const (
 	StageSpecial = "Special protections"
 	MaxSpecial   = 4
 	// MaxSpecialWords is how long one of those statements may run.
-	MaxSpecialWords = 110
+	MaxSpecialWords = voice.PlainLongWords
 )
 
 // stepFromLaw is the questions whose section needs a step in a statement:

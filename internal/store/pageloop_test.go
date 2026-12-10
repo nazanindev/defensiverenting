@@ -1381,3 +1381,30 @@ func TestPageLoop_aMergeKeepsTheQuestion(t *testing.T) {
 		t.Fatalf("concept = %q; the merged statement keeps its question", concept)
 	}
 }
+
+// A page to-do opens the statements it names to the change that does it.
+func TestPageLoop_aPageToDoOpensItsStatements(t *testing.T) {
+	pg, page, keys, _ := loopPage(t)
+	ctx := context.Background()
+	words := func(flags ...int64) store.Change {
+		return store.Change{PlaybookID: page, Check: store.CheckTodo, By: store.ActorPageLoop, Session: "test-run", Role: store.RoleFixer,
+			ResolvesFlags: flags,
+			Moves: []store.Move{{Kind: store.MoveWords, Key: keys[0], Statement: store.IngestStatementParams{BodyMD: "Give your landlord your new address in writing. Keep a copy."}}}}
+	}
+	flag, _, err := pg.FilePageFlag(ctx, page, store.PageFlagTodo, "Say to keep a copy.", []string{keys[0]}, store.ActorPageLoop)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := pg.ApplyChange(ctx, words(flag))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Kept {
+		t.Fatalf("kept=%v why=%q; the to-do names the statement, so the change may reword it", res.Kept, res.Why)
+	}
+	// With the to-do done, the statement is locked again.
+	res, err = pg.ApplyChange(ctx, words(flag))
+	if err == nil && res.Kept {
+		t.Fatal("a statement with no open to-do was reworded")
+	}
+}
