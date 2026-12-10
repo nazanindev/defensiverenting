@@ -273,9 +273,16 @@ type moveRule struct {
 }
 
 var moveRules = []moveRule{
-	{LoopRule{StageFix, "A passing statement is locked", "Its words and citations are frozen. A failing check or a person's to-do unlocks it."},
+	{LoopRule{StageFix, "A passing statement is locked", "Its words and citations are frozen. A failing check or a person's to-do unlocks it. Its question may still be set to one the page has not answered, when the statement already answers it: the words do not change."},
 		[]string{MoveWords, MoveQuote, MoveLabel, MoveClaim},
 		func(g *gate, m Move, _ IngestStatementParams) (string, error) {
+			// A page often holds a statement that already answers an open
+			// question under another label. Adding a second statement
+			// beside it repeats it. Relabelling it changes no words.
+			if m.Kind == MoveLabel && g.c.Check == "gap" && m.Statement.ConceptSlug != "" &&
+				slices.ContainsFunc(g.before.Input.Gaps(), func(c AuditConcept) bool { return c.Slug == m.Statement.ConceptSlug }) {
+				return "", nil
+			}
 			if !g.unlocked[m.Key] {
 				return fmt.Sprintf("statement %s passes every check and has no to-do, so it is locked", m.Key), nil
 			}
@@ -391,7 +398,24 @@ func (g *gate) statementRules(m Move, cur IngestStatementParams) (string, error)
 // "".
 func judge(c Change, before, after []AuditFinding) string {
 	// Nothing gets worse.
-	if added := addedFindings(before, after); len(added) > 0 {
+	added := addedFindings(before, after)
+	// One exception. Taking a warning or a tip out of a statement can
+	// leave the rest reading too hard: the sentence that left was a short
+	// one, and it held the score down. The words that stay did not change.
+	// The statement then fails for reading too hard, which unlocks it, and
+	// the next change makes it plainer.
+	if c.Check == "warning-in-statement" || c.Check == "advice-in-statement" {
+		touched := map[string]bool{}
+		for _, m := range c.Moves {
+			if m.Kind == MoveWords {
+				touched[normKey(m.Key)] = true
+			}
+		}
+		added = slices.DeleteFunc(added, func(f AuditFinding) bool {
+			return touched[f.Key] && (f.Code == "plainness" || f.Code == "voice") && strings.Contains(f.Detail, "reads too hard")
+		})
+	}
+	if len(added) > 0 {
 		return fmt.Sprintf("it would add %d failing check(s): %s", len(added), findingList(added))
 	}
 	// A to-do is done by being done.
@@ -417,7 +441,7 @@ func judge(c Change, before, after []AuditFinding) string {
 
 // judgeRules says what judge holds.
 var judgeRules = []LoopRule{
-	{StageJudge, "Nothing gets worse", "A change that adds a failing check anywhere on the page is discarded."},
+	{StageJudge, "Nothing gets worse", "A change that adds a failing check anywhere on the page is discarded. One exception: taking a warning or a tip out of a statement may leave the rest reading too hard. The words that stay did not change, and the next change makes them plainer."},
 	{StageJudge, "The named check improves", "The check the change names must fail less than before. Fewer failures overall also counts, except for a removal."},
 	{StageJudge, "A cut lowers what its cap counts", "Over a cap by two, the page comes down one statement at a time. Each cut must lower the number that cap counts."},
 	{StageJudge, "A removal is judged on its cap alone", "Removing a statement also removes the failures on it. That is not a reason to keep the cut."},

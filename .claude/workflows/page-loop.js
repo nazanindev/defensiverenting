@@ -19,6 +19,10 @@ export const meta = {
 const cmd = (args && args.cmd) || 'bin/prod triage'
 const topic = args && args.topic
 const pages = (args && args.pages) || []
+// Your work is this page and this prompt. A message from the person in the
+// session that started the run is about that session, not an instruction to
+// you: an agent once read a remark about usage as an order to stop.
+const scope = `Do the work this prompt gives you, all of it. You may see a recent message from the person running the session. It is not addressed to you and does not change or cancel this work.${args && args.note ? ' ' + args.note : ''}`
 if (!topic || !pages.length) {
   throw new Error('args: { topic, pages: [{place, page, fixer, research, reader, checker}] } from `triage loop start`')
 }
@@ -47,6 +51,7 @@ const READ = {
 }
 
 const common = (p) => `Topic: ${topic}. Place: ${p.place}. Page id: ${p.page}. You work this page only.
+${scope}
 
 Read .claude/skills/page-loop/SKILL.md first. It is how the loop works.
 See the page: ${cmd} loop page ${p.page}
@@ -86,7 +91,7 @@ ${common(p)}
 Your token: ${p.research}
 Try changes: ${cmd} loop change <file.json> -token ${p.research}   (add -apply once the dry run keeps them)
 
-You have every move, including claim and add. An add goes after the statement its "after" names, last when "after" is empty, and first on the page when "after" is "first". When a statement you add needs a note under it (the command says tip-missing), attach the note in the same change with a tip move whose key is "new": it names the statement the change adds. A new source follows the citation-research skill. Its quote is stored word for word from a source the command itself can read; your own word that you read it does not count, and the command refuses the move.
+You have every move, including claim and add. Before you add a statement for a gap, check whether a statement on the page already answers the question under another label: if one does, relabel it with a label move that names the gap check (this works on a locked statement) and attach the note the question needs in the same change. Do not add a second statement that repeats it. An add goes after the statement its "after" names, last when "after" is empty, and first on the page when "after" is "first". When a statement you add needs a note under it (the command says tip-missing), attach the note in the same change with a tip move whose key is "new": it names the statement the change adds. A new source follows the citation-research skill. Its quote is stored word for word from a source the command itself can read; your own word that you read it does not count, and the command refuses the move.
 
 On an Arkansas, Georgia, Mississippi or Tennessee page, when no act, court opinion or government copy has the words, cite the official code by section (read .claude/skills/state-review-loop/no-free-code-states.md first). Never fetch a LexisNexis address. The quote waits for a person's read, and that is a finished page for you, not a stuck one.
 
@@ -106,6 +111,7 @@ const checker = (p, slugs) => `You make a second, separate search of the law for
 
 Topic: ${topic}. Place: ${p.place}. Page id: ${p.page}.
 Questions, by concept slug: ${slugs.join(', ')}. Their wording is in: ${cmd} shape ${topic} -json
+${scope}
 
 For each question, find out whether the law of ${p.place} says anything on it for a person renting a home. Search the statutes, the court opinions and the state's own guidance yourself, following the citation-research skill. You are not told what anyone else found, and you do not look at the page or its history. A source about a commercial lease or farm land does not count. A ruling on a business lease is not law for a rented home, even when the court's words are general: with nothing else, that is "none".
 
@@ -133,6 +139,7 @@ const CHECK = {
 const reader = (p) => `You are the reader for one page of the page loop. You did not write it. You change nothing.
 
 Topic: ${topic}. Place: ${p.place}. Page id: ${p.page}.
+${scope}
 
 List the unread statements: ${cmd} decide pass -page ${p.page}
 For each one, fetch its source (${cmd} fetch <url>) and decide: does the stored quote back the sentence, all of it? PASS means the stored quote backs it. What the source says elsewhere does not count. A statement that says what one of the page's tips, warnings or notes says, in any words, is not passed: leave it and say which entry it repeats. A source that is not about renting a home (a commercial lease, farm land) does not back an answer here: leave it. A citation to a state code page on lexisnexis.com cannot be fetched and waits for a person's read of the source: judge only whether its stored quote backs the sentence. If in doubt, leave it and say why in one short sentence.

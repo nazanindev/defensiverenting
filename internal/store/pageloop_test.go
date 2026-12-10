@@ -1309,3 +1309,43 @@ func TestPageLoop_retryAfterAFixInTheCommand(t *testing.T) {
 		t.Fatalf("stuck=%q by=%q", stuck, by)
 	}
 }
+
+// A locked statement that already answers an open question can take that
+// question's label. Its words do not change. Any other label move on it is
+// still refused.
+func TestPageLoop_aLockedStatementCanTakeAnOpenQuestion(t *testing.T) {
+	pg, page, keys, _ := loopPage(t)
+	ctx := context.Background()
+	if _, err := pg.Pool().Exec(ctx, `
+		INSERT INTO topic_questions (topic_id, concept_id, role, stage, position, answer)
+		SELECT pb.topic_id, c.id, 'must', 'Before you move', 10, '' FROM playbooks pb, concepts c
+		WHERE pb.id = $1 AND c.slug = 'duty-to-mitigate'
+		ON CONFLICT DO NOTHING`, page); err != nil {
+		t.Fatal(err)
+	}
+	label := func(check, concept string) store.Change {
+		return store.Change{PlaybookID: page, Check: check, By: store.ActorPageLoop, Session: "test-run", Role: store.RoleResearch,
+			Moves: []store.Move{{Kind: store.MoveLabel, Key: keys[0], Statement: store.IngestStatementParams{ConceptSlug: concept}}}}
+	}
+	res, err := pg.ApplyChange(ctx, label("gap", "forwarding-address"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Kept || !strings.Contains(res.Why, "locked") {
+		t.Fatalf("kept=%v why=%q; a label that answers no open question is refused on a locked statement", res.Kept, res.Why)
+	}
+	before := bodies(t, pg, page)
+	res, err = pg.ApplyChange(ctx, label("gap", "duty-to-mitigate"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Kept {
+		t.Fatalf("kept=%v why=%q; the locked statement takes the open question", res.Kept, res.Why)
+	}
+	if after := bodies(t, pg, page); !slices.Equal(before, after) {
+		t.Fatalf("the words changed: %q -> %q", before, after)
+	}
+	if p, err := pg.TopicPageOf(ctx, page); err != nil || len(p.Gaps) != 0 {
+		t.Fatalf("gaps = %+v err=%v", p.Gaps, err)
+	}
+}

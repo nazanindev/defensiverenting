@@ -397,3 +397,30 @@ func TestPageAuditNoLawNotes(t *testing.T) {
 		t.Errorf("the note with no record behind it: %v", got)
 	}
 }
+
+// Taking a warning out of a statement is kept even when the rest then
+// reads too hard. Any other new failure still discards the change.
+func TestJudgeWarningOutLeavesHardWords(t *testing.T) {
+	warn := AuditFinding{Group: AuditWarnings, Code: "warning-in-statement", Stmt: 2, Key: "k2", Detail: "statement 2 says a warning as a sentence"}
+	hard := AuditFinding{Group: AuditVoice, Code: "plainness", Stmt: 2, Key: "k2", Detail: "statement 2 reads too hard (6.6)"}
+	voiceHard := AuditFinding{Group: AuditVoice, Code: "voice", Stmt: 2, Key: "k2", Detail: "statement 2: reads too hard (Dale-Chall 6.6, must be under 6.5)"}
+	other := AuditFinding{Group: AuditVoice, Code: "voice", Stmt: 3, Key: "k3", Detail: "statement 3: uses an em dash"}
+	c := Change{Check: "warning-in-statement", CheckKey: "k2", Moves: []Move{{Kind: MoveWords, Key: "k2"}}}
+	if why := judge(c, []AuditFinding{warn}, []AuditFinding{hard, voiceHard}); why != "" {
+		t.Errorf("the warning left and the rest reads too hard: %q, want kept", why)
+	}
+	if why := judge(c, []AuditFinding{warn}, []AuditFinding{hard, other}); why == "" {
+		t.Error("a new failure on another statement was kept")
+	}
+	plain := Change{Check: "voice", CheckKey: "k2", Moves: []Move{{Kind: MoveWords, Key: "k2"}}}
+	if why := judge(plain, []AuditFinding{warn}, []AuditFinding{warn, hard}); why == "" {
+		t.Error("a wording change that makes a statement harder was kept")
+	}
+}
+
+// A rewrite to the law may bring a number the statute writes as an ordinal.
+func TestNumberOrdinals(t *testing.T) {
+	if numberOrdinals["40"] != "fortieth" || numberWords["40"] != "forty" {
+		t.Errorf("40 = %q, %q", numberWords["40"], numberOrdinals["40"])
+	}
+}

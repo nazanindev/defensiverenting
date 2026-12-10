@@ -611,8 +611,14 @@ var (
 		"1": "one", "2": "two", "3": "three", "4": "four", "5": "five", "6": "six", "7": "seven", "8": "eight", "9": "nine",
 		"10": "ten", "11": "eleven", "12": "twelve", "13": "thirteen", "14": "fourteen", "15": "fifteen", "16": "sixteen",
 		"17": "seventeen", "18": "eighteen", "19": "nineteen", "20": "twenty", "21": "twenty-one", "24": "twenty-four",
-		"30": "thirty", "45": "forty-five", "48": "forty-eight", "60": "sixty", "72": "seventy-two", "90": "ninety",
+		"30": "thirty", "40": "forty", "50": "fifty", "45": "forty-five", "48": "forty-eight", "60": "sixty", "72": "seventy-two", "90": "ninety",
 		"100": "one hundred", "120": "one hundred twenty", "180": "one hundred eighty",
+	}
+	// A statute often counts days as an ordinal: "the fortieth day".
+	numberOrdinals = map[string]string{
+		"1": "first", "2": "second", "3": "third", "5": "fifth", "7": "seventh", "10": "tenth", "14": "fourteenth",
+		"15": "fifteenth", "20": "twentieth", "21": "twenty-first", "30": "thirtieth", "40": "fortieth",
+		"45": "forty-fifth", "60": "sixtieth", "90": "ninetieth",
 	}
 )
 
@@ -678,6 +684,9 @@ func rewriteRefused(ctx context.Context, tx pgx.Tx, c Change, m Move, cur Ingest
 			continue
 		}
 		if w, ok := numberWords[num]; ok && strings.Contains(q, w) {
+			continue
+		}
+		if w, ok := numberOrdinals[num]; ok && strings.Contains(q, w) {
 			continue
 		}
 		return lead + fmt.Sprintf("the number %s in the new words is in none of the stored quotes", num), nil
