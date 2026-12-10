@@ -83,6 +83,9 @@ type AuditInput struct {
 	// place and the state's own guide answers the question: the guide, its
 	// address and its words. A statement on one may rest on the guide.
 	Guide map[string]string
+	// NoStep holds the questions where two searches found the law lets
+	// the renter act and sets no step for it.
+	NoStep map[string]bool
 	// Shape is the topic's stored shape (ADR-036 D4): title pattern, caps,
 	// extras and tip use. Nil when the caller has none; then the shape
 	// checks are silent.
@@ -728,6 +731,14 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 			add(AuditShape, "over-special", 0, false,
 				fmt.Sprintf("the page has %d statements under %q; a page holds %d at most. Merge statements on the same protection into one. Do not cut a protection", special, StageSpecial, MaxSpecial))
 		}
+		// A statement says the law sets no step only where two searches
+		// found that. One agent not finding a step is not a finding.
+		for i, s := range in.Statements {
+			if strings.Contains(collapseWS(s.Body), NoStepSentence) && !in.NoStep[s.Concept] {
+				add(AuditSources, "no-step-unconfirmed", i+1, false,
+					fmt.Sprintf("statement %d says the law sets no step, and no second search is on record for it: take the sentence out, or propose the finding with loop nostep", i+1))
+			}
+		}
 		// Each section that answers a must question gives the renter
 		// something to do (decided 2026-12-09): a step in a statement, or a
 		// tip under one. A section that only says what the law is leaves
@@ -759,11 +770,20 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 					acts = true
 					break
 				}
+				// Where two searches found the law sets no step, the
+				// statement says so, as a fact about the law.
+				if in.NoStep[q.Slug] && strings.Contains(collapseWS(s.Body), NoStepSentence) {
+					acts = true
+					break
+				}
 			}
 			switch {
+			case first > 0 && !acts && in.NoStep[q.Slug]:
+				add(AuditActionable, "section-no-step", first, false,
+					fmt.Sprintf("the section %q gives no step, and two searches found the law sets none. Say so in statement %d with a words move that adds this sentence at the end and changes nothing else: %q", q.Stage, first, NoStepSentence))
 			case first > 0 && !acts && stepFromLaw[q.Slug]:
 				add(AuditActionable, "section-no-step", first, false,
-					fmt.Sprintf("the section %q says when the renter may leave and gives no step. Add what the law says the renter does (who to tell, what to send, how long the landlord gets), from a source. A tip does not count here. If the law sets no step, record the page as stuck and say so", q.Stage))
+					fmt.Sprintf("the section %q says when the renter may leave and gives no step. Add what the law says the renter does (who to tell, what to send, how long the landlord gets), from a source. A tip does not count here. If the law sets no step, propose that finding with loop nostep; a second search confirms it before the page may say so", q.Stage))
 			case first > 0 && !acts:
 				add(AuditActionable, "section-no-step", first, false,
 					fmt.Sprintf("the section %q tells the renter nothing to do: no statement in it gives a step and none carries a tip. Add the step the law gives (who to tell, what to send, by when), from a source. If the law gives none, attach a tip that fits statement %d", q.Stage, first))
@@ -889,6 +909,10 @@ const (
 	// MaxSpecialWords is how long one of those statements may run.
 	MaxSpecialWords = voice.PlainLongWords
 )
+
+// NoStepSentence is what a statement says where the law lets the renter
+// act and sets no step for it.
+const NoStepSentence = "The law does not set a notice you must give or a time you must wait."
 
 // stepFromLaw is the questions whose section needs a step in a statement:
 // a tip under one is not enough.

@@ -28,6 +28,8 @@ type NoLawProposal struct {
 	ID       int64
 	Concept  string
 	Searched []string
+	// About is "law" for no law found, "step" for no step in the law.
+	About string
 }
 
 func cleanList(in []string) []string {
@@ -97,11 +99,54 @@ func (pg *PG) ProposeNoLaw(ctx context.Context, playbookID int64, token, concept
 	return err
 }
 
+// ProposeNoStep records the research agent's finding that the law lets the
+// renter act and sets no step for it: no notice, nothing to send, no time
+// for the landlord (decided 2026-12-10). Like "no law found", it waits for
+// a second, separate search. The page must fail the step check on that
+// question's section.
+func (pg *PG) ProposeNoStep(ctx context.Context, playbookID int64, token, concept string, searched []string) error {
+	a, err := pg.AgentOf(ctx, token)
+	if err != nil {
+		return err
+	}
+	if a.Role != RoleResearch || a.Page != playbookID {
+		return fmt.Errorf("the token is for the %s of page %d; the research agent of page %d proposes this", a.Role, a.Page, playbookID)
+	}
+	concept = strings.TrimSpace(concept)
+	searched = cleanList(searched)
+	if len(searched) == 0 {
+		return errors.New("name every place you searched, with -searched")
+	}
+	if !stepFromLaw[concept] {
+		return fmt.Errorf("%q is not a question whose section needs a step from the law", concept)
+	}
+	_, state, err := pg.pagePlace(ctx, playbookID)
+	if err != nil {
+		return err
+	}
+	if PersonReadCode(state) != "" {
+		return fmt.Errorf("%s publishes its code where no command can read it, so a search here cannot show the law sets no step; record the page as stuck and say where you looked", state)
+	}
+	pa, err := pg.auditPage(ctx, pg.pool, playbookID)
+	if err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(pa.Findings, func(f AuditFinding) bool { return f.Code == "section-no-step" && !f.Hint }) {
+		return errors.New("this page does not fail the step check")
+	}
+	_, err = pg.pool.Exec(ctx, `
+		INSERT INTO nolaw_proposals (playbook_id, concept_slug, searched, proposed_by, about) VALUES ($1, $2, $3, $4, 'step')
+		ON CONFLICT (playbook_id, concept_slug) WHERE outcome = ''
+		DO UPDATE SET searched = EXCLUDED.searched, proposed_by = EXCLUDED.proposed_by, about = 'step', created_at = NOW()`,
+		playbookID, concept, searched, tokenHash(token))
+	return err
+}
+
 // OpenNoLawProposals lists a page's findings that wait for the second
 // search.
 func (pg *PG) OpenNoLawProposals(ctx context.Context, playbookID int64) ([]NoLawProposal, error) {
 	rows, err := pg.pool.Query(ctx, `
-		SELECT id, concept_slug, searched FROM nolaw_proposals
+		SELECT id, concept_slug, searched, about FROM nolaw_proposals
 		WHERE playbook_id = $1 AND outcome = '' ORDER BY id`, playbookID)
 	if err != nil {
 		return nil, err
@@ -110,7 +155,7 @@ func (pg *PG) OpenNoLawProposals(ctx context.Context, playbookID int64) ([]NoLaw
 	var out []NoLawProposal
 	for rows.Next() {
 		var p NoLawProposal
-		if err := rows.Scan(&p.ID, &p.Concept, &p.Searched); err != nil {
+		if err := rows.Scan(&p.ID, &p.Concept, &p.Searched, &p.About); err != nil {
 			return nil, err
 		}
 		out = append(out, p)
@@ -159,10 +204,10 @@ func (pg *PG) checkNoLaw(ctx context.Context, playbookID int64, token, concept, 
 	}
 	var id int64
 	var first []string
-	var proposer string
+	var proposer, about string
 	err = pg.pool.QueryRow(ctx, `
-		SELECT id, searched, proposed_by FROM nolaw_proposals
-		WHERE playbook_id = $1 AND concept_slug = $2 AND outcome = ''`, playbookID, concept).Scan(&id, &first, &proposer)
+		SELECT id, searched, proposed_by, about FROM nolaw_proposals
+		WHERE playbook_id = $1 AND concept_slug = $2 AND outcome = ''`, playbookID, concept).Scan(&id, &first, &proposer, &about)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, fmt.Errorf("no finding for %q waits on page %d", concept, playbookID)
 	}
@@ -174,6 +219,38 @@ func (pg *PG) checkNoLaw(ctx context.Context, playbookID int64, token, concept, 
 		return false, errors.New("the second search is made by another agent than the first")
 	}
 	outcome := "filed"
+	if about == "step" {
+		// The finding is that the law sets no step. The second search
+		// agrees, or it found one.
+		switch result {
+		case "none":
+			place, _, err := pg.pagePlace(ctx, playbookID)
+			if err != nil {
+				return false, err
+			}
+			if _, err := pg.pool.Exec(ctx, `
+				INSERT INTO guide_answers (jurisdiction_id, concept_id, kind, guide, searched, checked_by)
+				SELECT j.id, c.id, 'no_step', 'Two separate searches found the law sets no step.', $3, $4
+				FROM jurisdictions j, concepts c WHERE j.slug = $1 AND c.slug = $2
+				ON CONFLICT (jurisdiction_id, concept_id, kind) DO UPDATE
+				SET searched = EXCLUDED.searched, checked_by = EXCLUDED.checked_by, checked_at = NOW()`,
+				place, concept, cleanList(append(slices.Clone(first), searched...)), ActorPageLoop); err != nil {
+				return false, err
+			}
+		case "found":
+			outcome = "found"
+			if _, _, err := pg.FilePageFlag(ctx, playbookID, PageFlagTodo,
+				fmt.Sprintf("A second search found a step in the law for the question %q: %s", concept, note), nil, ActorPageLoop); err != nil {
+				return false, err
+			}
+		default:
+			return false, errors.New("this finding is that the law sets no step: the second search answers none or found")
+		}
+		_, err = pg.pool.Exec(ctx, `
+			UPDATE nolaw_proposals SET outcome = $2, checked_by = $3, checked_at = NOW(), check_note = $4 WHERE id = $1`,
+			id, outcome, me, note)
+		return result == "none", err
+	}
 	if result == "guide" {
 		outcome = "guide"
 		place, _, err := pg.pagePlace(ctx, playbookID)
@@ -181,9 +258,9 @@ func (pg *PG) checkNoLaw(ctx context.Context, playbookID int64, token, concept, 
 			return false, err
 		}
 		tag, err := pg.pool.Exec(ctx, `
-			INSERT INTO guide_answers (jurisdiction_id, concept_id, guide, searched, checked_by)
-			SELECT j.id, c.id, $3, $4, $5 FROM jurisdictions j, concepts c WHERE j.slug = $1 AND c.slug = $2
-			ON CONFLICT (jurisdiction_id, concept_id) DO UPDATE
+			INSERT INTO guide_answers (jurisdiction_id, concept_id, kind, guide, searched, checked_by)
+			SELECT j.id, c.id, 'near', $3, $4, $5 FROM jurisdictions j, concepts c WHERE j.slug = $1 AND c.slug = $2
+			ON CONFLICT (jurisdiction_id, concept_id, kind) DO UPDATE
 			SET guide = EXCLUDED.guide, searched = EXCLUDED.searched, checked_by = EXCLUDED.checked_by, checked_at = NOW()`,
 			place, concept, note, cleanList(append(slices.Clone(first), searched...)), ActorPageLoop)
 		if err != nil {

@@ -348,6 +348,14 @@ var fixRules = []fixRule{
 			}
 			return ""
 		}},
+	{LoopRule{StageFix, "The law sets no step", "Where two searches found the law sets no step, the statement says so in the topic's words, added at its end. Nothing else in it changes."},
+		[]string{"section-no-step"},
+		func(_, old, new string) string {
+			if want := collapseWS(old) + " " + NoStepSentence; collapseWS(new) != want {
+				return fmt.Sprintf("it is fixed by adding this sentence at the end and changing nothing else: %q", NoStepSentence)
+			}
+			return ""
+		}},
 	{LoopRule{StageFix, "A shared statement", "A statement every page shares takes the topic's words exactly."},
 		[]string{"shared-wording"},
 		func(_, old, new string) string {

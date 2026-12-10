@@ -173,9 +173,9 @@ func (pg *PG) auditPage(ctx context.Context, q rowQuerier, pageID int64) (pageAu
 	if err := lrows.Err(); err != nil {
 		return out, err
 	}
-	in.Guide = map[string]string{}
+	in.Guide, in.NoStep = map[string]string{}, map[string]bool{}
 	grows, err := q.Query(ctx, `
-		SELECT c.slug, g.guide FROM guide_answers g
+		SELECT c.slug, g.guide, g.kind FROM guide_answers g
 		JOIN jurisdictions j ON j.id = g.jurisdiction_id
 		JOIN concepts c ON c.id = g.concept_id
 		WHERE j.slug = $1`, placeSlug)
@@ -183,10 +183,14 @@ func (pg *PG) auditPage(ctx context.Context, q rowQuerier, pageID int64) (pageAu
 		return out, err
 	}
 	for grows.Next() {
-		var concept, guide string
-		if err := grows.Scan(&concept, &guide); err != nil {
+		var concept, guide, kind string
+		if err := grows.Scan(&concept, &guide, &kind); err != nil {
 			grows.Close()
 			return out, err
+		}
+		if kind == "no_step" {
+			in.NoStep[concept] = true
+			continue
 		}
 		in.Guide[concept] = guide
 	}

@@ -36,6 +36,7 @@ const RESULT = {
     left: { type: 'string', description: 'what still fails and what would fix it; empty when clean' },
     stuck_reason: { type: 'string', description: 'the reason recorded with `loop stuck`, if any' },
     nolaw: { type: 'array', items: { type: 'string' }, description: 'research only: the concept slug of each question you proposed "no law found" for with `loop nolaw`' },
+    nostep: { type: 'array', items: { type: 'string' }, description: 'research only: the concept slug of each question you proposed "the law sets no step" for with `loop nostep`' },
   },
   required: ['clean', 'kept', 'discarded', 'left'],
 }
@@ -100,6 +101,8 @@ After you add a code section under a statement that says "Legal Aid's booklet sa
 A claim move keeps the statement's words and brings the source that backs them. Do not change what a statement says to fit a source you found.
 One exception, when the law itself says something else than the statement: a claim move may rewrite the statement to say what a statute or regulation says. The command holds it to this: the section is cited and quoted, the statement keeps its question and section, it is the only move of the change, every number in the new words is in a stored quote, and "why" says what the statement said and what the law says. Guidance, a booklet or a court opinion never allows a rewrite.
 A source backs an answer only if it is about renting a home. A case about a commercial lease, farm land or another kind of contract is not a source for this page. If the state has no law on a question, add nothing for it. Propose the record instead: ${cmd} loop nolaw ${p.page} -token ${p.research} -concept <slug> -searched "<every place you searched; separated by semicolons>". Nothing is filed yet: another agent searches again first. List the slug in "nolaw". If that question is the only thing left, do not record the page as stuck; leave it. The command refuses this for Arkansas, Georgia, Mississippi and Tennessee, where a search cannot reach the code.
+
+When the page fails section-no-step on the section about when a renter may leave, look for the step the law sets and add it from a source. If the law lets the renter act and sets no step (no notice, nothing to send, no time for the landlord), do not record the page as stuck. Propose the finding: ${cmd} loop nostep ${p.page} -token ${p.research} -concept <slug> -searched "<every place you searched; separated by semicolons>". List the slug in "nostep". Another agent searches again before the page may say so.
 A to-do filed by an agent (the reader) that the page already does can be closed with no move: a change with "check": "todo", "resolves": [id], no moves, and "why" saying how the page already does it. A person's to-do is never closed that way.
 A statement is removed only to bring the page under a cap, one per change, and never to make room for a new one. Your two tries at a page move are your own; the fixer's do not count against you.
 
@@ -123,6 +126,21 @@ Then, for each question:
 - You found no law that answers the question, and a statute or a ruling on a rented home gives the renter something else for the same problem (for example a right to sue for repairs, where the question is whether the renter may move out): ${cmd} loop nolaw-check ${p.page} -token ${p.checker} -concept <slug> -result near -searched "<...>" -note "<the source, its address, and its words>"
 
 Say "found" only for a source you read. If in doubt whether it covers a renter's home, say found and say why in the note: a person decides.
+A command that refuses says why. Do not look for a way around a refusal. Work only through these commands.`
+
+const stepChecker = (p, slugs) => `You make a second, separate search of the law for one page of the page loop.
+
+Topic: ${topic}. Place: ${p.place}. Page id: ${p.page}.
+Questions, by concept slug: ${slugs.join(', ')}. Their wording is in: ${cmd} shape ${topic} -json
+${scope}
+
+For each question, the law of ${p.place} lets a person renting a home act (for example, move out of an unfit home). Find out whether the law sets a step for it: a notice the renter must give, something to send, a time the landlord gets, a form. Search the statutes, the state's rules and the court opinions on rented homes yourself, following the citation-research skill. You are not told what anyone else found, and you do not look at the page or its history. A source about a commercial lease or farm land does not count.
+
+Then, for each question:
+- The law sets no step: ${cmd} loop nolaw-check ${p.page} -token ${p.checker} -concept <slug> -result none -searched "<every place you searched; separated by semicolons>"
+- The law sets a step: ${cmd} loop nolaw-check ${p.page} -token ${p.checker} -concept <slug> -result found -searched "<...>" -note "<the source, its address, and the words that set the step>"
+
+Say "found" only for a source you read. If in doubt, say found and say why in the note: a person decides.
 A command that refuses says why. Do not look for a way around a refusal. Work only through these commands.`
 
 const CHECK = {
@@ -169,8 +187,22 @@ const results = await pipeline(
   async (prev, p) => {
     // Where the second search recorded the state's own guide, the gap now
     // says what to add. The research agent adds it.
+    // "The law sets no step" also takes a second search before the page
+    // may say so.
+    const steps = (prev.research && prev.research.nostep) || []
+    let stepCheck = null
+    if (steps.length && p.checker) {
+      stepCheck = await agent(stepChecker(p, steps), { label: `second search (steps) ${p.place}`, phase: 'Second search', schema: CHECK })
+    }
+    const noStep = (stepCheck && stepCheck.none) || []
     const near = (prev.check && prev.check.guide) || []
     const none = (prev.check && prev.check.none) || []
+    if (noStep.length) {
+      const left = `A second search agreed that the law sets no step for ${noStep.join(', ')}. The step check on the page now gives the sentence to add and the statement to add it to: do that with a words move that names section-no-step and changes nothing else. Then finish the page as usual.`
+      const r = await agent(research(p, { left }), { label: `no step ${p.place}`, phase: 'Research', schema: RESULT })
+      return { ...prev, stepCheck, research: r }
+    }
+    if (stepCheck) prev = { ...prev, stepCheck }
     if (!near.length && !none.length) return prev
     const left = [
       near.length ? `A second search found no law that answers ${near.join(', ')} directly and recorded the nearest official source. The gap check on the page now names it and says what to add: a statement on that source, with the note the check names attached under it in the same change. For the state's own guide, the statement says what the guide says and names who publishes it (the state courts' guide, the attorney general's guide; no state name) and cites it as government guidance. For a statute, it says what the statute gives the renter and no more.` : '',

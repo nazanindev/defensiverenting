@@ -93,6 +93,18 @@ func loop(ctx context.Context, pg *store.PG, args []string) {
 		loopNoLaw(ctx, pg, args[1:])
 	case "nolaw-check":
 		loopNoLawCheck(ctx, pg, args[1:])
+	case "nostep":
+		// The research agent's finding that the law lets the renter act
+		// and sets no step. A second search confirms it (loop nolaw-check).
+		fs := flag.NewFlagSet("loop nostep", flag.ExitOnError)
+		token := fs.String("token", "", "the research token")
+		concept := fs.String("concept", "", "the question's concept slug")
+		searched := fs.String("searched", "", "every place searched, separated by semicolons")
+		id := idAndFlags(fs, args[1:])
+		if err := pg.ProposeNoStep(ctx, id, *token, *concept, strings.Split(*searched, ";")); err != nil {
+			fatal(err)
+		}
+		fmt.Printf("page %d: the finding that the law sets no step for %s waits for a second search\n", id, *concept)
 	case "reset":
 		fs := flag.NewFlagSet("loop reset", flag.ExitOnError)
 		id := idAndFlags(fs, args[1:])

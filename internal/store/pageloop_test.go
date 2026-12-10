@@ -1389,7 +1389,7 @@ func TestPageLoop_aPageToDoOpensItsStatements(t *testing.T) {
 	words := func(flags ...int64) store.Change {
 		return store.Change{PlaybookID: page, Check: store.CheckTodo, By: store.ActorPageLoop, Session: "test-run", Role: store.RoleFixer,
 			ResolvesFlags: flags,
-			Moves: []store.Move{{Kind: store.MoveWords, Key: keys[0], Statement: store.IngestStatementParams{BodyMD: "Give your landlord your new address in writing. Keep a copy."}}}}
+			Moves:         []store.Move{{Kind: store.MoveWords, Key: keys[0], Statement: store.IngestStatementParams{BodyMD: "Give your landlord your new address in writing. Keep a copy."}}}}
 	}
 	flag, _, err := pg.FilePageFlag(ctx, page, store.PageFlagTodo, "Say to keep a copy.", []string{keys[0]}, store.ActorPageLoop)
 	if err != nil {
@@ -1406,5 +1406,70 @@ func TestPageLoop_aPageToDoOpensItsStatements(t *testing.T) {
 	res, err = pg.ApplyChange(ctx, words(flag))
 	if err == nil && res.Kept {
 		t.Fatal("a statement with no open to-do was reworded")
+	}
+}
+
+// Where the law lets a renter act and sets no step, the statement says so,
+// but only after a second search agrees.
+func TestPageLoop_theLawSetsNoStep(t *testing.T) {
+	pg, page, keys, _ := loopPage(t)
+	ctx := context.Background()
+	if _, err := pg.Pool().Exec(ctx, `
+		WITH q AS (
+			INSERT INTO topic_questions (topic_id, concept_id, role, stage, position, answer)
+			SELECT pb.topic_id, c.id, 'must', 'Before you move', 10, '' FROM playbooks pb, concepts c
+			WHERE pb.id = $1 AND c.slug = 'constructive-eviction'
+			ON CONFLICT DO NOTHING)
+		UPDATE statements SET concept_id = (SELECT id FROM concepts WHERE slug = 'constructive-eviction')
+		WHERE key = $2::uuid`, page, keys[2]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pg.Pool().Exec(ctx, `
+		UPDATE playbook_statements ps SET stage = 'Before you move'
+		FROM statements s WHERE s.id = ps.statement_id AND ps.playbook_id = $1 AND s.key = $2::uuid`, page, keys[2]); err != nil {
+		t.Fatal(err)
+	}
+	research, err := pg.MintAgent(ctx, "test-run", store.RoleResearch, page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checker, err := pg.MintAgent(ctx, "test-run", store.RoleChecker, page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := bodies(t, pg, page)
+	say := store.Change{PlaybookID: page, Check: "section-no-step", CheckKey: keys[2], By: store.ActorPageLoop, Session: "test-run", Role: store.RoleResearch,
+		Moves: []store.Move{{Kind: store.MoveWords, Key: keys[2], Statement: store.IngestStatementParams{BodyMD: before[2] + " " + store.NoStepSentence}}}}
+	// One search is not a finding: the sentence alone does not clear the check.
+	res, err := pg.ApplyChange(ctx, say)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Kept || !strings.Contains(res.Why, "no-step-unconfirmed") {
+		t.Fatalf("kept=%v why=%q; the sentence needs a second search on record", res.Kept, res.Why)
+	}
+	if err := pg.ProposeNoStep(ctx, page, research, "duty-to-mitigate", []string{"the rental act"}); err == nil {
+		t.Fatal("a question that needs no step from the law was proposed")
+	}
+	if err := pg.ProposeNoStep(ctx, page, research, "constructive-eviction", []string{"the rental act"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pg.CheckNoLaw(ctx, page, research, "constructive-eviction", false, []string{"court opinions"}, ""); err == nil {
+		t.Fatal("the research agent checked its own finding")
+	}
+	if _, err := pg.CheckNoLaw(ctx, page, checker, "constructive-eviction", false, []string{"court opinions"}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if recs, err := pg.PageCoverageRecords(ctx, page); err != nil || len(recs) != 0 {
+		t.Fatalf("records = %+v err=%v; no step is not a no-law record", recs, err)
+	}
+	// Another sentence is refused. The topic's sentence is kept.
+	other := say
+	other.Moves = []store.Move{{Kind: store.MoveWords, Key: keys[2], Statement: store.IngestStatementParams{BodyMD: before[2] + " The law says nothing about how."}}}
+	if res, err = pg.ApplyChange(ctx, other); err != nil || res.Kept {
+		t.Fatalf("kept=%v err=%v; only the topic's sentence clears the check", res.Kept, err)
+	}
+	if res, err = pg.ApplyChange(ctx, say); err != nil || !res.Kept {
+		t.Fatalf("kept=%v why=%q err=%v", res.Kept, res.Why, err)
 	}
 }

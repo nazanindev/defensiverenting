@@ -114,18 +114,26 @@ func (pg *PG) AuditTopic(ctx context.Context, topicSlug string) (TopicAudit, err
 	// answers a question directly (guide_answers). The page audit reads the
 	// same records, so the topic list and the page agree.
 	guide := map[string]map[string]string{} // place slug -> concept slug -> source
+	noStep := map[string]map[string]bool{}  // place slug -> concept slug
 	grows, err := pg.pool.Query(ctx, `
-		SELECT j.slug, c.slug, g.guide FROM guide_answers g
+		SELECT j.slug, c.slug, g.guide, g.kind FROM guide_answers g
 		JOIN jurisdictions j ON j.id = g.jurisdiction_id
 		JOIN concepts c ON c.id = g.concept_id`)
 	if err != nil {
 		return out, err
 	}
 	for grows.Next() {
-		var place, concept, source string
-		if err := grows.Scan(&place, &concept, &source); err != nil {
+		var place, concept, source, kind string
+		if err := grows.Scan(&place, &concept, &source, &kind); err != nil {
 			grows.Close()
 			return out, err
+		}
+		if kind == "no_step" {
+			if noStep[place] == nil {
+				noStep[place] = map[string]bool{}
+			}
+			noStep[place][concept] = true
+			continue
 		}
 		if guide[place] == nil {
 			guide[place] = map[string]string{}
@@ -174,7 +182,7 @@ func (pg *PG) AuditTopic(ctx context.Context, topicSlug string) (TopicAudit, err
 				place = ""
 			}
 			inputs[r.PageID] = &AuditInput{Language: lang, PageKind: kind, Place: place, City: r.PlaceKind != "country" && r.PlaceKind != "state", Title: title, Stages: stages, Plain: plain,
-				Core: core, NoLaw: noLaw[r.PlaceSlug], Guide: guide[r.PlaceSlug], Shape: shape}
+				Core: core, NoLaw: noLaw[r.PlaceSlug], Guide: guide[r.PlaceSlug], NoStep: noStep[r.PlaceSlug], Shape: shape}
 			ids = append(ids, r.PageID)
 		}
 		out.Rows = append(out.Rows, r)
