@@ -113,6 +113,7 @@ var shapePartOf = map[string]string{
 	"over-words":           PartSize,
 	"statement-over-words": PartSize,
 	"over-extras":          PartSize,
+	"over-special":         PartSize,
 	"question-stage":       PartSize,
 	"stage-order":          PartSize,
 	"unstaged":             PartSize,
@@ -696,6 +697,54 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 			add(AuditShape, "over-extras", 0, false,
 				fmt.Sprintf("the page has %d statements beyond the must-answer questions; the topic allows %d", extras, maxExtras))
 		}
+		// One section does not crowd the page (decided 2026-12-09). The
+		// special protections are for a few renters. Spread over many
+		// short statements they took half of a page and left the common
+		// case thin. They are merged, never cut: a protection stays.
+		special := 0
+		for _, s := range in.Statements {
+			if s.Stage == StageSpecial && !sharedStatement(s.Citations) {
+				special++
+			}
+		}
+		if len(sh.Questions) > 0 && special > MaxSpecial {
+			add(AuditShape, "over-special", 0, false,
+				fmt.Sprintf("the page has %d statements under %q; a page holds %d at most. Merge statements on the same protection into one. Do not cut a protection", special, StageSpecial, MaxSpecial))
+		}
+		// Each section that answers a must question gives the renter
+		// something to do (decided 2026-12-09): a step in a statement, or a
+		// tip under one. A section that only says what the law is leaves
+		// the renter with nothing to act on.
+		tipped := map[string]bool{}
+		for _, n := range in.Notes {
+			if n.Kind == "tip" && n.StatementKey != "" {
+				tipped[n.StatementKey] = true
+			}
+		}
+		checked := map[string]bool{}
+		for _, q := range sh.Questions {
+			if q.Stage == "" || q.Stage == StageSpecial || checked[q.Stage] {
+				continue
+			}
+			checked[q.Stage] = true
+			first, acts := 0, false
+			for i, s := range in.Statements {
+				if s.Stage != q.Stage || sharedStatement(s.Citations) {
+					continue
+				}
+				if first == 0 {
+					first = i + 1
+				}
+				if tellsAStep(s.Body) || tipped[s.Key] {
+					acts = true
+					break
+				}
+			}
+			if first > 0 && !acts {
+				add(AuditActionable, "section-no-step", first, false,
+					fmt.Sprintf("the section %q tells the renter nothing to do: no statement in it gives a step and none carries a tip. Add the step the law gives (who to tell, what to send, by when), from a source. If the law gives none, attach a tip that fits statement %d", q.Stage, first))
+			}
+		}
 	}
 	// The caps gate plain-layout topics already (finished group). On other
 	// topics they are a hint until the topic's spec sets its own.
@@ -807,6 +856,14 @@ var notePairs = map[string]string{"leave-court-may-disagree": "leave-owe-short"}
 // state's own guide because no law was found.
 const NoLawGuideNote = "no-law-guide-says"
 
+// StageSpecial is the section for protections a few renters have: abuse,
+// military service, age or disability. MaxSpecial is how many statements a
+// page gives it.
+const (
+	StageSpecial = "Special protections"
+	MaxSpecial   = 4
+)
+
 // noLawNotes is the site's note for each question, by concept, that a page
 // carries when no law answers the question directly.
 var noLawNotes = map[string]string{
@@ -835,6 +892,13 @@ var tipRules = map[string]tipRule{
 		concepts: []string{"deduction-itemization"},
 		needed:   true,
 		what:     "what the landlord may take from the deposit",
+	},
+	"owe-court-decides": {
+		// The statement on what a renter owes after leaving early gives
+		// the rule. The landlord may claim more, and a court settles it.
+		concepts: []string{"duty-to-mitigate"},
+		needed:   true,
+		what:     "what you may owe after leaving early",
 	},
 	"answer-court-papers": {
 		// rent-debt-collection is the shared statement on being sued for a

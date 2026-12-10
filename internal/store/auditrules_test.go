@@ -1,6 +1,7 @@
 package store
 
 import (
+	"fmt"
 	"github.com/nazanindev/defensiverenting/internal/voice"
 	"slices"
 	"strings"
@@ -422,5 +423,55 @@ func TestJudgeWarningOutLeavesHardWords(t *testing.T) {
 func TestNumberOrdinals(t *testing.T) {
 	if numberOrdinals["40"] != "fortieth" || numberWords["40"] != "forty" {
 		t.Errorf("40 = %q, %q", numberWords["40"], numberOrdinals["40"])
+	}
+}
+
+// The special protections section holds MaxSpecial statements at most, and
+// each section that answers a must question gives the renter something to
+// do.
+func TestPageAuditSpecialCapAndSectionStep(t *testing.T) {
+	shape := &TopicShape{Questions: []ShapeQuestion{
+		{Slug: "constructive-eviction", Stage: "When you can leave early"},
+		{Slug: "early-termination-rights", Stage: StageSpecial},
+	}}
+	shape.Size.MaxStatements, shape.Size.MaxWords, shape.Size.MaxStatementWords, shape.Size.MaxExtras = 12, 650, 75, 3
+	law := []QualityCitation{{SourceKind: "statute", URL: "https://law.example.gov/1", Locator: "§ 1", Quote: "the tenant may terminate the rental agreement", Checked: true}}
+	in := AuditInput{
+		Language: "en", PageKind: "situation", Shape: shape,
+		Statements: []AuditStatement{
+			{Key: "a", Concept: "constructive-eviction", Stage: "When you can leave early", Body: "Your lease can stop counting when the home is unsafe.", Citations: law},
+		},
+	}
+	for i := 0; i < MaxSpecial+1; i++ {
+		in.Statements = append(in.Statements, AuditStatement{Key: fmt.Sprintf("s%d", i), Concept: "early-termination-rights", Stage: StageSpecial,
+			Body: "Send your landlord a written notice with a copy of the court order.", Citations: law})
+	}
+	count := func(in AuditInput) map[string]int {
+		got := map[string]int{}
+		for _, f := range PageAuditChecks(in) {
+			if !f.Hint {
+				got[f.Code]++
+			}
+		}
+		return got
+	}
+	got := count(in)
+	if got["over-special"] != 1 {
+		t.Errorf("%d special statements: over-special = %d, want 1", MaxSpecial+1, got["over-special"])
+	}
+	if got["section-no-step"] != 1 {
+		t.Errorf("a section with no step and no tip: section-no-step = %d, want 1 (%v)", got["section-no-step"], got)
+	}
+	// At the cap, and with a tip under the statement, both pass.
+	in.Statements = in.Statements[:len(in.Statements)-1]
+	in.Notes = []AuditNote{{Slug: "write-down-the-problem", Kind: "tip", StatementKey: "a"}}
+	if got := count(in); got["over-special"] != 0 || got["section-no-step"] != 0 {
+		t.Errorf("at the cap with a tip: %v", got)
+	}
+	// A step in the statement's own words passes too.
+	in.Notes = nil
+	in.Statements[0].Body = "If the home is unsafe, send your landlord a written notice that says what is wrong."
+	if got := count(in); got["section-no-step"] != 0 {
+		t.Errorf("a statement that gives a step: %v", got)
 	}
 }

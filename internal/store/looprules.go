@@ -304,6 +304,11 @@ var moveRules = []moveRule{
 	{LoopRule{StageFix, "A question the topic never cuts", "The topic's shape names questions a page keeps when it has them. The only statement on one is not removed, for any cap."},
 		[]string{MoveRemove},
 		func(g *gate, m Move, cur IngestStatementParams) (string, error) {
+			// The special protections cap is met by merging. A protection
+			// is not cut to make room.
+			if g.c.Check == "over-special" {
+				return fmt.Sprintf("the cap on %q is met by merging statements on the same protection, not by cutting one", StageSpecial), nil
+			}
 			sh := g.before.Input.Shape
 			if sh == nil || cur.ConceptSlug == "" {
 				return "", nil

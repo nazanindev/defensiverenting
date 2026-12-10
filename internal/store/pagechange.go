@@ -90,7 +90,7 @@ var sizeChecks = map[string]bool{"over-statements": true, "over-words": true}
 // caps. A statement never leaves the page to clear a check on itself, since
 // removing a failing statement always lowers the count of failures and says
 // nothing about what the page lost.
-var cutChecks = map[string]bool{"over-statements": true, "over-words": true, "over-extras": true}
+var cutChecks = map[string]bool{"over-statements": true, "over-words": true, "over-extras": true, "over-special": true}
 
 // statementFix says whether a move rewrites a statement in place.
 func (m Move) statementFix() bool {
