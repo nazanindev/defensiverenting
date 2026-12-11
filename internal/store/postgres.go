@@ -399,7 +399,8 @@ func (pg *PG) GetPlaybook(ctx context.Context, jurisdictionSlug, topicSlug, lang
 			pb.slug, pb.title, pb.intro_md, pb.page_kind, pb.last_reviewed_at, pb.updated_by,
 			pb.published_at, pb.updated_at,
 			j.id, j.parent_id, j.kind, j.name, j.slug, COALESCE(pj.slug, ''),
-			t.id, t.slug, t.name, t.national_only, COALESCE(t.rules_for, 0), t.stages
+			t.id, t.slug, t.name, t.national_only, COALESCE(t.rules_for, 0), t.stages,
+			t.intro_before, t.intro_after
 		FROM playbooks pb
 		JOIN jurisdictions j ON j.id = pb.jurisdiction_id
 		LEFT JOIN jurisdictions pj ON pj.id = j.parent_id
@@ -414,6 +415,7 @@ func (pg *PG) GetPlaybook(ctx context.Context, jurisdictionSlug, topicSlug, lang
 		&p.Jurisdiction.ID, &p.Jurisdiction.ParentID, &p.Jurisdiction.Kind,
 		&p.Jurisdiction.Name, &p.Jurisdiction.Slug, &p.Jurisdiction.ParentSlug,
 		&p.Topic.ID, &p.Topic.Slug, &p.Topic.Name, &p.Topic.NationalOnly, &p.Topic.RulesFor, &p.Topic.Stages,
+		&p.Topic.IntroBefore, &p.Topic.IntroAfter,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -1365,7 +1367,8 @@ func (pg *PG) AuthorGetPlaybook(ctx context.Context, id int64) (PlaybookWithStat
 			pb.slug, pb.title, pb.intro_md, pb.status, pb.page_kind, pb.author_notes, pb.last_reviewed_at,
 			pb.created_at, pb.updated_at, pb.published_at, pb.updated_by,
 			j.id, j.parent_id, j.kind, j.name, j.slug, COALESCE(pj.slug, ''),
-			t.id, t.slug, t.name, t.national_only, COALESCE(t.rules_for, 0), t.stages
+			t.id, t.slug, t.name, t.national_only, COALESCE(t.rules_for, 0), t.stages,
+			t.intro_before, t.intro_after
 		FROM playbooks pb
 		JOIN jurisdictions j ON j.id = pb.jurisdiction_id
 		LEFT JOIN jurisdictions pj ON pj.id = j.parent_id
@@ -1379,6 +1382,7 @@ func (pg *PG) AuthorGetPlaybook(ctx context.Context, id int64) (PlaybookWithStat
 		&p.Jurisdiction.ID, &p.Jurisdiction.ParentID, &p.Jurisdiction.Kind,
 		&p.Jurisdiction.Name, &p.Jurisdiction.Slug, &p.Jurisdiction.ParentSlug,
 		&p.Topic.ID, &p.Topic.Slug, &p.Topic.Name, &p.Topic.NationalOnly, &p.Topic.RulesFor, &p.Topic.Stages,
+		&p.Topic.IntroBefore, &p.Topic.IntroAfter,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {

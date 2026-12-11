@@ -112,3 +112,30 @@ func TestAdvice_placedNoteSitsUnderItsStatement(t *testing.T) {
 		t.Error("the note's source should sit on its own line")
 	}
 }
+
+// The topic's frame goes around the page's own intro sentence: the opening
+// runs into it and the closing paragraphs follow. Other languages and topics
+// with no frame keep the page's intro as written.
+func TestIntroInTopicFrame(t *testing.T) {
+	build := func(pb store.PlaybookWithStatements) string {
+		return string(handlers.BuildPlaybookPage(context.Background(), pb, nil, nil, slog.Default()).IntroHTML)
+	}
+	pb := store.PlaybookWithStatements{}
+	pb.Language = "en"
+	pb.IntroMD = "This page covers leaving early."
+	if got := build(pb); strings.Count(got, "<p>") != 1 || !strings.Contains(got, "This page covers leaving early.") {
+		t.Fatalf("no frame: got %q", got)
+	}
+	pb.Topic.IntroBefore = "You have options."
+	pb.Topic.IntroAfter = "The warnings describe the worst case.\n\nTell your landlord early."
+	got := build(pb)
+	if strings.Count(got, "<p>") != 3 ||
+		!strings.Contains(got, "<p>You have options. This page covers leaving early.</p>") ||
+		!strings.Contains(got, "<p>Tell your landlord early.</p>") {
+		t.Fatalf("framed: got %q", got)
+	}
+	pb.Language = "es"
+	if got := build(pb); strings.Contains(got, "You have options") {
+		t.Fatalf("other language: got %q", got)
+	}
+}

@@ -930,14 +930,32 @@ func statementCheckedAt(lang string, citations []store.CitationWithSource) (*tim
 	return oldest, tmpl.UIDate(lang, *oldest)
 }
 
+// framedIntro is the page's intro inside the lines its topic says on every
+// page: the topic's opening runs into the page's own sentence, and the
+// topic's closing paragraphs follow. The frame is written in English only.
+// The page description keeps using the page's own sentence.
+func framedIntro(pb store.PlaybookWithStatements) string {
+	if pb.Language != "en" {
+		return pb.IntroMD
+	}
+	first := strings.TrimSpace(pb.Topic.IntroBefore + " " + strings.TrimSpace(pb.IntroMD))
+	var parts []string
+	for _, p := range []string{first, strings.TrimSpace(pb.Topic.IntroAfter)} {
+		if p != "" {
+			parts = append(parts, p)
+		}
+	}
+	return strings.Join(parts, "\n\n")
+}
+
 // hubByConcept maps a concept slug to the topic hub where that claim is
 // localized (ADR-011 D4, amended); a national page's tagged statements link
 // there. publishedTopics maps topic slug to display name for topics with
 // published pages in this language, gating whole-topic reference links
 // (ADR-011 D7). Pass nil for both on non-country pages, and no links render.
 func BuildPlaybookPage(ctx context.Context, pb store.PlaybookWithStatements, hubByConcept, publishedTopics map[string]string, logger *slog.Logger) tmpl.PlaybookPage {
-	// Render markdown intro to HTML
-	introHTML := content.RenderMarkdown(pb.IntroMD)
+	// Render markdown intro to HTML, inside the topic's frame.
+	introHTML := content.RenderMarkdown(framedIntro(pb))
 
 	pageNotes, placedNotes, tips := adviceLines(pb.Advice)
 

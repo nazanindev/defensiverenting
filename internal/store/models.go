@@ -245,6 +245,11 @@ type Topic struct {
 	// Stages are the fixed stage headings for a playbook on this topic, in
 	// order (ADR-028 D10). Empty for rules topics and checklists.
 	Stages []string
+	// IntroBefore and IntroAfter frame every page's intro on this topic:
+	// lines before the page's own sentence and paragraphs after it. Loaded
+	// with a single page; empty elsewhere.
+	IntroBefore string
+	IntroAfter  string
 }
 
 type Playbook struct {

@@ -267,6 +267,8 @@ h1 {
 }
 
 .lede p { margin: 0; }
+/* An intro of more than one paragraph (a topic's frame) keeps them apart. */
+.lede p + p { margin-top: .7em; }
 
 .city-badge {
   display: inline-block;
