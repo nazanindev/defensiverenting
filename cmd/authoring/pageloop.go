@@ -33,13 +33,36 @@ type boardCache struct {
 	mu    sync.Mutex
 	at    time.Time
 	board []store.TopicCount
+	// What each page needs from a person and the topics ready to publish,
+	// for the dashboard. Kept and cleared with the board: both are a full
+	// audit of a topic's pages.
+	peopleAt time.Time
+	needs    map[int64]store.PageNeed
+	ready    []store.ReadyTopic
+}
+
+// people returns what each page needs from a person and the topics with
+// pages ready to publish.
+func (s *srv) people(r *http.Request) (map[int64]store.PageNeed, []store.ReadyTopic, error) {
+	c := &s.topicBoard
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if time.Since(c.peopleAt) < boardTTL && r.FormValue("fresh") == "" {
+		return c.needs, c.ready, nil
+	}
+	needs, ready, err := s.pg.PeopleWork(r.Context())
+	if err != nil {
+		return nil, nil, err
+	}
+	c.needs, c.ready, c.peopleAt = needs, ready, time.Now()
+	return needs, ready, nil
 }
 
 const boardTTL = 10 * time.Minute
 
 func (c *boardCache) clear() {
 	c.mu.Lock()
-	c.at = time.Time{}
+	c.at, c.peopleAt = time.Time{}, time.Time{}
 	c.mu.Unlock()
 }
 

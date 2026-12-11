@@ -85,6 +85,17 @@
   .review-links { margin-top: 14px; padding-top: 14px; border-top: 1px solid #f5eded; font-size: .82rem; color: #7a5c5c; display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
   .review-links a { color: #9b2335; text-decoration: none; }
   .review-links a b { background: #fde8eb; color: #7a1c2a; border-radius: 8px; padding: 0 .4rem; margin-left: 2px; }
+  .ready-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; margin-bottom: 16px; padding: 10px 14px; background: #fff; border: 1px solid #e8dede; border-radius: 10px; font-size: .875rem; }
+  .ready-line a { color: #9b2335; font-weight: 500; }
+  .ready-line span { color: #5c4347; font-size: .8rem; }
+  td.needs-cell { white-space: normal; min-width: 260px; max-width: 380px; vertical-align: top; }
+  .need { display: inline-block; padding: .05rem .5rem; border-radius: 8px; font-size: .74rem; font-weight: 600; }
+  .need-live { background: #991b1b; color: #fff; }
+  .need-read-law { background: #4a1223; color: #fff; }
+  .need-add-source { background: #7a3d06; color: #fff; }
+  .need-decide { background: #3730a3; color: #fff; }
+  .need-confirm-quotes { background: #ece4e4; color: #4f3a3a; }
+  .need-note { margin-top: 3px; font-size: .74rem; color: #5c4347; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
   .celebrate { background: linear-gradient(90deg, #4a1223, #9b2335); color: #fff; border-radius: 10px; padding: 14px 20px; margin-bottom: 20px; display: flex; align-items: center; gap: 14px; }
   .celebrate .big { font-family: 'Fraunces', serif; font-size: 1.25rem; font-weight: 700; }
   .celebrate .sub { font-size: .85rem; color: rgba(255,255,255,.85); }
@@ -204,7 +215,16 @@
     <input type="hidden" name="topic" value="{{$v.Topic}}">
     <input type="hidden" name="by" value="{{$v.By}}">
     <input type="hidden" name="helpful" value="{{$v.Helpful}}">
+    <input type="hidden" name="needs" value="{{$v.Needs}}">
   </form>
+
+  {{if .ReadyTopics}}
+  <div class="ready-line">
+    <b>Ready to publish</b>
+    {{range .ReadyTopics}}<a href="/topics/{{.Slug}}">{{.Name}} · {{.Ready}} {{if eq .Ready 1}}page{{else}}pages{{end}}</a>{{end}}
+    <span>Publish them together on the topic page.</span>
+  </div>
+  {{end}}
 
 <div class="card">
     <table>
@@ -216,8 +236,8 @@
           <th class="{{if eq $v.Sort "title"}}is-sorted{{end}}"><a href="{{$v.SortLink "title"}}">Title<span class="arrow">{{$v.Arrow "title"}}</span></a></th>
           {{if .ShowLanguage}}<th>Lang</th>{{end}}
           <th class="{{if eq $v.Sort "status"}}is-sorted{{end}}"><a href="{{$v.SortLink "status"}}" title="Ascending puts drafts first — this is a review queue, not an alphabet">Status<span class="arrow">{{$v.Arrow "status"}}</span></a></th>
+          <th title="What the page needs from a person. Pages that need something lead the list.">Needs</th>
           <th class="{{if eq $v.Sort "updated"}}is-sorted{{end}}"><a href="{{$v.SortLink "updated"}}">Updated<span class="arrow">{{$v.Arrow "updated"}}</span></a></th>
-          <th class="{{if eq $v.Sort "helpful"}}is-sorted{{end}}"><a href="{{$v.SortLink "helpful"}}" title="Did this page help? Answers from readers of the live page. Ascending puts the least helpful pages first.">Helpful<span class="arrow">{{$v.Arrow "helpful"}}</span></a></th>
           <th>Actions</th>
         </tr>
         <tr class="filters">
@@ -239,14 +259,13 @@
             <option value="{{$v.Link "status" "published"}}"{{if eq $v.Status "published"}} selected{{end}}>published</option>
             {{if .SupersededCount}}<option value="{{$v.Link "status" "superseded"}}"{{if eq $v.Status "superseded"}} selected{{end}}>superseded</option>{{end}}
           </select></th>
+          <th><select onchange="location.href = this.value" aria-label="Filter by what the page needs">
+            <option value="{{$v.Link "needs" ""}}"{{if not $v.Needs}} selected{{end}}>All pages</option>
+            {{range .NeedOptions}}<option value="{{$v.Link "needs" .Value}}"{{if eq $v.Needs .Value}} selected{{end}}>{{.Label}} ({{.Count}})</option>{{end}}
+          </select></th>
           <th><select onchange="location.href = this.value" aria-label="Filter by who last updated">
             <option value="{{$v.Link "by" ""}}"{{if not $v.By}} selected{{end}}>Anyone</option>
             {{range .Bys}}<option value="{{$v.Link "by" .Value}}"{{if eq $v.By .Value}} selected{{end}}>{{.Value}} ({{.Count}})</option>{{end}}
-          </select></th>
-          <th><select onchange="location.href = this.value" aria-label="Filter by reader answers">
-            <option value="{{$v.Link "helpful" ""}}"{{if not $v.Helpful}} selected{{end}}>Any</option>
-            <option value="{{$v.Link "helpful" "answered"}}"{{if eq $v.Helpful "answered"}} selected{{end}}>Has answers</option>
-            <option value="{{$v.Link "helpful" "unanswered"}}"{{if eq $v.Helpful "unanswered"}} selected{{end}}>No answers</option>
           </select></th>
           <th>{{if $v.Filtered}}<a href="/?status={{$v.Status}}&amp;sort={{$v.Sort}}&amp;dir={{$v.Dir}}" class="btn btn-view btn-xs" title="Clear every filter">Clear filters</a>{{end}}</th>
         </tr>
@@ -261,8 +280,8 @@
           <td class="title-cell">{{.Title}}</td>
           {{if $.ShowLanguage}}<td class="meta-cell">{{.Language}}</td>{{end}}
           <td><span class="badge badge-{{.Status}}">{{.Status}}</span>{{if .RevisesPublished}} <span class="badge badge-revision" title="A page is already live for this city and topic. Publishing this replaces it.">rev</span>{{end}}{{with index $.Standing .ID}} <span class="badge badge-review{{if .Publishable}} badge-review-done{{end}}" title="{{with index $.Issues $p.ID}}{{.Tooltip}}{{else}}Nothing left to do{{end}}">{{.Ready}}/{{.Total}} done</span>{{else}}{{with index $.Issues .ID}} <span class="badge badge-issues" title="{{.Tooltip}}">⚠ {{.N}}</span>{{end}}{{end}}</td>
+          <td class="needs-cell">{{with index $.Needs .ID}}{{if .Need}}<span class="need need-{{.Need}}">{{.Label}}</span><div class="need-note" title="{{.Note}}">{{.Note}}</div>{{end}}{{end}}</td>
           <td class="meta-cell" title="Created {{datetime .CreatedAt}}{{if .PublishedAt}} · Published {{datetime .PublishedAt}}{{end}}">{{datetime .UpdatedAt}}{{if .UpdatedBy}} · {{.UpdatedBy}}{{end}}</td>
-          <td class="meta-cell">{{if or .HelpfulYes .HelpfulNo}}{{.HelpfulYes}} yes · {{.HelpfulNo}} no{{end}}</td>
           <td>
             <div class="actions">
               <a href="/statements?page={{.ID}}" class="btn btn-view btn-xs">Open</a>

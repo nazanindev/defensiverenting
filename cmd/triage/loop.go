@@ -769,7 +769,16 @@ func loopHold(ctx context.Context, pg *store.PG, args []string) {
 	reason := fs.String("reason", "", "why the page is left alone")
 	until := fs.String("until", "", "the date to look again, YYYY-MM-DD")
 	by := fs.String("by", "", "who holds it")
+	kind := fs.String("kind", "", "what the page needs from a person: read-law, add-source, decide or confirm-quotes")
 	id := idAndFlags(fs, args)
+	// With a kind and no reason, name what a page already held needs.
+	if strings.TrimSpace(*reason) == "" && *kind != "" {
+		if err := pg.SetHoldAction(ctx, id, *kind); err != nil {
+			fatal(err)
+		}
+		fmt.Printf("page %d needs: %s\n", id, *kind)
+		return
+	}
 	var again *time.Time
 	if *until != "" {
 		d, err := time.Parse("2006-01-02", *until)
@@ -780,6 +789,11 @@ func loopHold(ctx context.Context, pg *store.PG, args []string) {
 	}
 	if err := pg.HoldPage(ctx, id, *reason, again, *by); err != nil {
 		fatal(err)
+	}
+	if *kind != "" {
+		if err := pg.SetHoldAction(ctx, id, *kind); err != nil {
+			fatal(err)
+		}
 	}
 	fmt.Printf("page %d is held: %s\n", id, strings.TrimSpace(*reason))
 }

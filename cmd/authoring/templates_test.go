@@ -33,6 +33,7 @@ func dashboardData(status string, playbooks []store.AuthorPlaybookRow) map[strin
 		// Draft 1 carries issues so the ⚠ badge path renders, not just the
 		// clean-row skip.
 		"Standing": map[int64]*store.PageStanding{},
+		"Needs":    map[int64]store.PageNeed{},
 		"Issues": map[int64]*issueBadge{
 			1: {N: 2, Tooltip: "the page has no title\nstatement 1 has no citation"},
 		},
@@ -720,5 +721,33 @@ func TestDashboardTemplate_publishReadyCarriesTheFilter(t *testing.T) {
 		if !strings.Contains(buf.String(), want) {
 			t.Errorf("revision view is missing %q", want)
 		}
+	}
+}
+
+
+// A page that needs a person shows its label and what to do, and a topic
+// with ready pages is one line that links to its topic page.
+func TestDashboardShowsWhatAPageNeeds(t *testing.T) {
+	data := dashboardData("all", []store.AuthorPlaybookRow{
+		{ID: 1, Title: "Breaking a Lease", JurisdictionName: "Alabama", Status: "draft", PageKind: "playbook", Language: "en"},
+		{ID: 2, Title: "Repairs", JurisdictionName: "Boston", Status: "published", PageKind: "playbook", Language: "en"},
+	})
+	data["Needs"] = map[int64]store.PageNeed{1: {Need: store.NeedReadLaw, Note: "Open section 35-9A-201 and check the two quotes."}}
+	data["ReadyTopics"] = []store.ReadyTopic{{Slug: "breaking-lease", Name: "Breaking a Lease", Ready: 45}}
+	var buf bytes.Buffer
+	if err := parseTemplates(t).ExecuteTemplate(&buf, "dashboard.html", data); err != nil {
+		t.Fatal(err)
+	}
+	html := buf.String()
+	for _, want := range []string{`need-read-law">Read the law<`, "Open section 35-9A-201", `href="/topics/breaking-lease"`, "45 pages", ">Needs<"} {
+		if !strings.Contains(html, want) {
+			t.Errorf("dashboard is missing %q", want)
+		}
+	}
+	if strings.Contains(html, "Helpful") {
+		t.Error("the Helpful column is still on the dashboard")
+	}
+	if n := strings.Count(html, `class="need `); n != 1 {
+		t.Errorf("%d pages carry a label, want 1: a page that needs nothing is blank", n)
 	}
 }

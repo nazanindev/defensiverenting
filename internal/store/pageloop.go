@@ -47,6 +47,9 @@ type TopicPage struct {
 	Why string
 	// LookAgain is a held page's date to look again.
 	LookAgain *time.Time
+	// Action is what a held page needs from a person, when its hold names
+	// it (see NeedOf).
+	Action string
 	// Fails counts the failing checks, hints and unread statements left out.
 	// Unread counts the statements waiting for the reader pass.
 	Fails  int
@@ -198,12 +201,13 @@ func (pg *PG) pagesOf(ctx context.Context, audited []AuditRow) ([]TopicPage, err
 
 	// Holds, on the page judged or on the live page behind a draft.
 	type hold struct {
-		note  string
-		again *time.Time
+		note   string
+		again  *time.Time
+		action string
 	}
 	held := map[int]hold{}
 	hrows, err := pg.pool.Query(ctx, `
-		SELECT playbook_id, note, look_again FROM page_flags
+		SELECT playbook_id, note, look_again, action FROM page_flags
 		WHERE playbook_id = ANY($1) AND status = 'open' AND kind = $2
 		ORDER BY created_at`, append(slices.Clone(ids), lives...), PageFlagHeld)
 	if err != nil {
@@ -212,7 +216,7 @@ func (pg *PG) pagesOf(ctx context.Context, audited []AuditRow) ([]TopicPage, err
 	for hrows.Next() {
 		var id int64
 		var h hold
-		if err := hrows.Scan(&id, &h.note, &h.again); err != nil {
+		if err := hrows.Scan(&id, &h.note, &h.again, &h.action); err != nil {
 			hrows.Close()
 			return nil, err
 		}
@@ -286,7 +290,7 @@ func (pg *PG) pagesOf(ctx context.Context, audited []AuditRow) ([]TopicPage, err
 		h, isHeld := held[i]
 		switch {
 		case isHeld:
-			p.State, p.Why, p.LookAgain = PageHeld, h.note, h.again
+			p.State, p.Why, p.LookAgain, p.Action = PageHeld, h.note, h.again, h.action
 		case p.PageID == 0:
 			p.State = PageNone
 		case p.Fails == 0 && p.Unread == 0 && p.ToConfirm == 0 && p.Status == "published":

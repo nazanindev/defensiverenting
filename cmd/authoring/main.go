@@ -386,6 +386,9 @@ type dashboardView struct {
 	Topic   string
 	By      string
 	Helpful string
+	// Needs narrows to pages that need one kind of work from a person, or
+	// "any" for every page that needs something.
+	Needs string
 }
 
 // pageKinds is the allowlist for Kind. It mirrors Playbook.PageKind; a value
@@ -422,6 +425,9 @@ func (v dashboardView) normalize() dashboardView {
 	}
 	if v.Helpful != "answered" && v.Helpful != "unanswered" {
 		v.Helpful = ""
+	}
+	if v.Needs != "any" && store.NeedLabels[v.Needs] == "" {
+		v.Needs = ""
 	}
 	v.Topic = strings.TrimSpace(v.Topic)
 	v.By = strings.TrimSpace(v.By)
@@ -463,6 +469,9 @@ func (v dashboardView) query() string {
 	if v.Helpful != "" {
 		q.Set("helpful", v.Helpful)
 	}
+	if v.Needs != "" {
+		q.Set("needs", v.Needs)
+	}
 	return q.Encode()
 }
 
@@ -486,6 +495,8 @@ func (v dashboardView) Link(field, value string) template.URL {
 		next.By = value
 	case "helpful":
 		next.Helpful = value
+	case "needs":
+		next.Needs = value
 	case "status":
 		next.Status = value
 	}
@@ -495,7 +506,7 @@ func (v dashboardView) Link(field, value string) template.URL {
 // Filtered says whether anything beyond the status tab narrows the list, so
 // the publish-ready button can say it follows the filter.
 func (v dashboardView) Filtered() bool {
-	return v.Place != "" || v.Lang != "" || v.Kind != "" || v.Q != "" || v.Topic != "" || v.By != "" || v.Helpful != ""
+	return v.Place != "" || v.Lang != "" || v.Kind != "" || v.Q != "" || v.Topic != "" || v.By != "" || v.Helpful != "" || v.Needs != ""
 }
 
 // PublishScoped says whether the publish-ready button covers fewer drafts
@@ -604,6 +615,7 @@ func viewFromValues(q url.Values) dashboardView {
 		Status: q.Get("status"), Sort: q.Get("sort"), Dir: q.Get("dir"),
 		Place: q.Get("place"), Lang: q.Get("lang"), Kind: q.Get("kind"), Q: q.Get("q"),
 		Topic: q.Get("topic"), By: q.Get("by"), Helpful: q.Get("helpful"),
+		Needs: q.Get("needs"),
 	}
 }
 
@@ -816,9 +828,32 @@ func (s *srv) dashboard(w http.ResponseWriter, r *http.Request) {
 		}
 		ps.Aggregate(row.Stmt.Standing())
 	}
+	// What each page needs from a person, and the topics ready to publish
+	// together (decided 2026-12-11).
+	needs, readyTopics, err := s.people(r)
+	if err != nil {
+		s.serverError(w, err)
+		return
+	}
 	all := playbooks
 	playbooks, st := s.filterRows(ctx, readView(r), all)
 	view := st.view
+	needCounts := map[string]int{}
+	for _, p := range playbooks {
+		if n, ok := needs[p.ID]; ok {
+			needCounts[n.Need]++
+			needCounts["any"]++
+		}
+	}
+	if view.Needs != "" {
+		kept := make([]store.AuthorPlaybookRow, 0, len(playbooks))
+		for _, p := range playbooks {
+			if n, ok := needs[p.ID]; ok && (view.Needs == "any" || n.Need == view.Needs) {
+				kept = append(kept, p)
+			}
+		}
+		playbooks = kept
+	}
 
 	// Picker counts follow every other filter on the page, status tab
 	// included: on Drafts in Texas, the Topic picker counts Texas drafts per
@@ -857,6 +892,27 @@ func (s *srv) dashboard(w http.ResponseWriter, r *http.Request) {
 		playbooks = kept
 	}
 	sortPlaybooks(playbooks, view.Sort, view.Dir)
+	// Pages that need a person lead the list, most urgent label first,
+	// whatever the chosen sort orders within them.
+	needRank := map[string]int{}
+	for i, n := range store.NeedOrder {
+		needRank[n] = i + 1
+	}
+	rankOf := func(p store.AuthorPlaybookRow) int {
+		if n, ok := needs[p.ID]; ok {
+			return needRank[n.Need]
+		}
+		return len(store.NeedOrder) + 1
+	}
+	sort.SliceStable(playbooks, func(i, j int) bool { return rankOf(playbooks[i]) < rankOf(playbooks[j]) })
+	type needOption struct {
+		Value, Label string
+		Count        int
+	}
+	needOptions := []needOption{{"any", "Anything", needCounts["any"]}}
+	for _, n := range store.NeedOrder {
+		needOptions = append(needOptions, needOption{n, store.NeedLabels[n], needCounts[n]})
+	}
 
 	// Drafts the gate would pass right now, for the publish-ready button.
 	// Counted after every filter, the status picker included, so that the
@@ -883,6 +939,9 @@ func (s *srv) dashboard(w http.ResponseWriter, r *http.Request) {
 		"Actor":           actor(r),
 		"Issues":          issueBadges,
 		"Standing":        standing,
+		"Needs":           needs,
+		"NeedOptions":     needOptions,
+		"ReadyTopics":     readyTopics,
 		"ReadyCount":      readyCount,
 		"Playbooks":       playbooks,
 		"Cities":          cities,

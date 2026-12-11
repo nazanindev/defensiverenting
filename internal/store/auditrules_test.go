@@ -594,3 +594,40 @@ func TestPageAuditOweNoteSitsWhereThePageSaysOwe(t *testing.T) {
 		t.Fatalf("no statement on what you owe, and the note is asked for: %q", d)
 	}
 }
+
+
+// What a page needs from a person: the hold's own label, a question for a
+// stuck page, a person's read for a set-aside state, and a live page that
+// fails leads them all. A page the loop is working, or a ready one, needs
+// nothing.
+func TestNeedOf(t *testing.T) {
+	page := func(place, status, state string, fails int) TopicPage {
+		return TopicPage{AuditRow: AuditRow{PageID: 1, PlaceSlug: place, Status: status}, State: state, Fails: fails}
+	}
+	held := page("alabama", "draft", PageHeld, 1)
+	held.Action, held.Why = NeedReadLaw, "Open the section."
+	for _, c := range []struct {
+		name string
+		p    TopicPage
+		want string
+	}{
+		{"a hold that names its work", held, NeedReadLaw},
+		{"a hold that names none", page("indiana", "draft", PageHeld, 1), NeedDecide},
+		{"a held set-aside state", page("tennessee", "draft", PageHeld, 1), NeedConfirm},
+		{"a stuck page", page("ohio", "draft", PageStuck, 2), NeedDecide},
+		{"a set-aside draft", page("georgia", "draft", PageFixing, 21), NeedConfirm},
+		{"a set-aside live page", page("arkansas", "published", PageFixing, 12), NeedLive},
+		{"a live page the loop has not fixed", page("ohio", "published", PageFixing, 3), NeedLive},
+		{"a draft the loop is working", page("ohio", "draft", PageFixing, 3), ""},
+		{"a ready page", page("ohio", "draft", PageReady, 0), ""},
+		{"a done page", page("ohio", "published", PageDone, 0), ""},
+		{"no page", TopicPage{}, ""},
+	} {
+		if got := NeedOf(c.p); got.Need != c.want {
+			t.Errorf("%s: need %q, want %q", c.name, got.Need, c.want)
+		}
+	}
+	if n := NeedOf(page("arkansas", "published", PageFixing, 12)); !strings.Contains(n.Note, "fails 12 check") {
+		t.Errorf("a live page's note does not say how much fails: %q", n.Note)
+	}
+}
