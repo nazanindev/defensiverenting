@@ -510,9 +510,50 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 			everyPage[a.Slug] = a.Use == "every_page"
 		}
 	}
+	// The warning for leaving early sits where the page says the renter may
+	// leave (decided 2026-12-11): under a statement in that section, never
+	// under a special protection and never only at the top. The rule goes
+	// by the section, so "your lease ends" counts like "you may move out".
+	leaveHome, leaveFirst := leaveSection(in.Statements)
+	if leaveFirst >= 0 {
+		carried := false
+		for _, n := range in.Notes {
+			if !leaveNotes[n.Slug] {
+				continue
+			}
+			carried = true
+			at, on := keyPos[n.StatementKey]
+			if on && slices.Contains(leaveHome, at) {
+				continue
+			}
+			// A note that follows another moves with it: the pair rule
+			// below says where.
+			if lead, paired := notePairs[n.Slug]; paired && slices.ContainsFunc(in.Notes, func(o AuditNote) bool { return o.Slug == lead }) {
+				continue
+			}
+			where := "at the top of the page"
+			if on {
+				where = fmt.Sprintf("under statement %d", at+1)
+			}
+			detail := fmt.Sprintf("the note %q sits %s; it goes in the section that says when the renter may leave: move it under statement %d", n.Slug, where, leaveFirst+1)
+			for follower, lead := range notePairs {
+				if lead == n.Slug && slices.ContainsFunc(in.Notes, func(o AuditNote) bool { return o.Slug == follower }) {
+					detail += fmt.Sprintf(", and move %q there in the same change", follower)
+				}
+			}
+			add(AuditWarnings, "note-misplaced", leaveFirst+1, false, detail)
+		}
+		if !carried {
+			add(AuditWarnings, "warning-missing", leaveFirst+1, false,
+				fmt.Sprintf("statement %d says the renter may leave early and the page never says the risk beside it: attach the leave warning this place's source backs under statement %d (%q, or %q with %q after it; where no source of this place backs either, %q alone)", leaveFirst+1, leaveFirst+1, "leave-risk-owe", "leave-owe-short", "leave-court-may-disagree", "leave-court-may-disagree"))
+		}
+	}
 	for _, n := range in.Notes {
 		if n.Kind == "tip" || n.Warns == "" {
 			continue
+		}
+		if leaveNotes[n.Slug] && leaveFirst >= 0 {
+			continue // placed by the rule above
 		}
 		first, needed := firstNeeding[n.Warns]
 		// A statement that says the risk itself still counts as the note's
@@ -1010,6 +1051,46 @@ func repeatsAdvice(body, advice string) string {
 
 // tipRule says which statement a tip may sit under (ADR-035 D8): one tagged
 // with one of the concepts, or one whose words match under and not not.
+// StageLeave is the section that says when a renter may leave early.
+const StageLeave = "When you can leave early"
+
+// leaveNotes is the warnings for leaving early: the renter may have the
+// right, and can still owe the rent if a court sees it differently.
+// The site's own line, that a court might disagree, is one too: a place
+// whose source backs no more carries it alone.
+var leaveNotes = map[string]bool{"leave-risk-owe": true, "leave-owe-short": true, "leave-repairs-sue-rent": true, "leave-court-may-disagree": true}
+
+// leaveRight matches words that tell a renter they may leave or that the
+// lease ends. leaveBar matches a statement that says when they may not.
+var (
+	leaveRight = regexp.MustCompile(`(?i)\b(move out|moving out|moved out|you leave|leave over|end(s|ed|ing)? (your|the|a|that) (lease|rental agreement|agreement|rental|tenancy)|(your|the) (lease|rental agreement|agreement|tenancy) (ends|is ended|will end|may end|can end|can stop|is over|does not end)|lease (or agreement )?ended|terminat\w+|cancel\w* (your|the) lease|constructive(ly)? evict\w*|forced out)\b`)
+	leaveBar   = regexp.MustCompile(`(?i)^(you cannot|you can not|you may not|a court will not|this does not|it does not)\b`)
+)
+
+// leaveSection returns where the leave warning may sit and where it is
+// asked for. home is every statement in the leave section but the ones that
+// say when a renter may not leave. first is the first of them whose words
+// say the renter may leave, or -1: a section that only says what the
+// landlord owes, or how to sue for repairs, promises no exit and needs no
+// warning.
+func leaveSection(ss []AuditStatement) (home []int, first int) {
+	first = -1
+	for i, s := range ss {
+		if s.Stage != StageLeave {
+			continue
+		}
+		body := strings.TrimSpace(s.Body)
+		if leaveBar.MatchString(body) {
+			continue
+		}
+		home = append(home, i)
+		if first < 0 && leaveRight.MatchString(body) {
+			first = i
+		}
+	}
+	return home, first
+}
+
 // notePairs names the note each of these is read together with. The short
 // rent warning is backed by a state's source; the line that a court might
 // disagree is the site's own and follows it (000070).

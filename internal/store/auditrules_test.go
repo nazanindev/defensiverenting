@@ -631,3 +631,46 @@ func TestNeedOf(t *testing.T) {
 		t.Errorf("a live page's note does not say how much fails: %q", n.Note)
 	}
 }
+
+// The warning for leaving early sits under a statement in the section that
+// says when a renter may leave. Under a special protection, or only at the
+// top of the page, it is misplaced. A page with that section and no warning
+// is asked for one.
+func TestPageAuditLeaveWarningSitsInTheLeaveSection(t *testing.T) {
+	law := []QualityCitation{{SourceKind: "statute", URL: "https://law.example.gov/1", Locator: "§ 1", Quote: "q", Checked: true}}
+	in := AuditInput{
+		Language: "en", PageKind: "situation",
+		Statements: []AuditStatement{
+			{Key: "a", Stage: "If you leave without a legal reason", Body: "Your landlord must try to rent the home again.", Citations: law},
+			{Key: "b", Stage: StageLeave, Body: "You cannot end your lease over a problem you caused.", Citations: law},
+			{Key: "c", Stage: StageLeave, Body: "Send a written notice. If the problem is not fixed in 10 days, your lease ends.", Citations: law},
+			{Key: "d", Stage: StageSpecial, Body: "You can end your lease if you fear violence.", Citations: law},
+		},
+	}
+	find := func(in AuditInput, code string) string {
+		for _, f := range PageAuditChecks(in) {
+			if f.Code == code && strings.Contains(f.Detail, "leave") {
+				return f.Detail
+			}
+		}
+		return ""
+	}
+	if d := find(in, "warning-missing"); !strings.Contains(d, "under statement 3") {
+		t.Fatalf("no warning on the page: %q, want one asked for under statement 3", d)
+	}
+	note := func(key string) []AuditNote {
+		return []AuditNote{{Slug: "leave-risk-owe", Kind: "page_note", Warns: "owe", StatementKey: key}}
+	}
+	in.Notes = note("d")
+	if d := find(in, "note-misplaced"); !strings.Contains(d, "move it under statement 3") {
+		t.Fatalf("warning under a special protection: %q, want a move to statement 3", d)
+	}
+	in.Notes = note("")
+	if d := find(in, "note-misplaced"); !strings.Contains(d, "move it under statement 3") {
+		t.Fatalf("warning only at the top: %q, want a move to statement 3", d)
+	}
+	in.Notes = note("c")
+	if d := find(in, "note-misplaced") + find(in, "warning-missing"); d != "" {
+		t.Fatalf("warning under the statement that says the lease ends: %q", d)
+	}
+}
