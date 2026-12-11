@@ -589,6 +589,18 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 			continue
 		}
 		at, on := keyPos[n.StatementKey]
+		if rule.needed && rule.says != nil {
+			home := rule.homeFor(in.Statements)
+			switch {
+			case len(home) == 0:
+				add(AuditWarnings, "tip-misplaced", 0, false,
+					fmt.Sprintf("the page carries %q and no statement names %s: remove it", n.Slug, rule.what))
+			case !on || !slices.Contains(home, at):
+				add(AuditWarnings, "tip-misplaced", 0, false,
+					fmt.Sprintf("%q sits apart from the statement it is for: move it under statement %d, which names %s", n.Slug, home[0]+1, rule.what))
+			}
+			continue
+		}
 		if !on && rule.needed {
 			if i := firstWithConcept(in.Statements, rule.concepts); i >= 0 {
 				add(AuditWarnings, "tip-misplaced", 0, false,
@@ -654,7 +666,14 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 			case a.Use == "where_it_fits" && tipRules[a.Slug].needed && !onPage[a.Slug]:
 				// An entry that goes with one question: the page carries
 				// it wherever it answers that question.
-				if i := firstWithConcept(in.Statements, tipRules[a.Slug].concepts); i >= 0 {
+				i := firstWithConcept(in.Statements, tipRules[a.Slug].concepts)
+				if r := tipRules[a.Slug]; r.says != nil {
+					i = -1
+					if home := r.homeFor(in.Statements); len(home) > 0 {
+						i = home[0]
+					}
+				}
+				if i >= 0 {
 					add(AuditWarnings, "tip-missing", i+1, false,
 						fmt.Sprintf("statement %d names %s and the page does not carry %q: attach it under statement %d", i+1, tipRules[a.Slug].what, a.Slug, i+1))
 				}
@@ -1066,7 +1085,31 @@ type tipRule struct {
 	needed bool
 	under  *regexp.Regexp
 	not    *regexp.Regexp
-	what   string
+	// says narrows a needed entry to the statement whose words it is
+	// about: one that answers the concept, or sits in the same section,
+	// and matches. Where no such statement is on the page, the entry is
+	// not needed and has nowhere to sit.
+	says *regexp.Regexp
+	what string
+}
+
+// homeFor is the statements a needed entry with says may sit under, in page
+// order: those that answer one of its concepts, or share a section with one
+// that does, and whose words match.
+func (r tipRule) homeFor(ss []AuditStatement) []int {
+	stages := map[string]bool{}
+	for _, s := range ss {
+		if slices.Contains(r.concepts, s.Concept) {
+			stages[s.Stage] = true
+		}
+	}
+	var out []int
+	for i, s := range ss {
+		if (slices.Contains(r.concepts, s.Concept) || stages[s.Stage]) && r.says.MatchString(s.Body) {
+			out = append(out, i)
+		}
+	}
+	return out
 }
 
 var tipRules = map[string]tipRule{
@@ -1078,8 +1121,12 @@ var tipRules = map[string]tipRule{
 	"owe-court-decides": {
 		// The statement on what a renter owes after leaving early gives
 		// the rule. The landlord may claim more, and a court settles it.
+		// It goes under the statement that says what the renter owes,
+		// not under one that only says the landlord must re-rent
+		// (decided 2026-12-10).
 		concepts: []string{"duty-to-mitigate"},
 		needed:   true,
+		says:     regexp.MustCompile(`(?i)\bowe[sd]?\b|\bclaim\b|\bsue you\b|\blosses\b|\bloss\b|money lost|take money|get from you|get money from you|pay the rest|hold you responsible|have to pay`),
 		what:     "what you may owe after leaving early",
 	},
 	"answer-court-papers": {

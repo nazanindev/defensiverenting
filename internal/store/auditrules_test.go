@@ -550,3 +550,47 @@ func TestPageAuditRulingSaysSo(t *testing.T) {
 		t.Fatalf("ruling-unsaid on statements %v, want only 1", at)
 	}
 }
+
+// The note on what a renter owes sits under the statement that says what
+// they owe, not under one that only says the landlord must rent the home
+// again. With no such statement the page does not carry it.
+func TestPageAuditOweNoteSitsWhereThePageSaysOwe(t *testing.T) {
+	law := []QualityCitation{{SourceKind: "statute", URL: "https://law.example.gov/1", Locator: "§ 1", Quote: "q", Checked: true}}
+	in := AuditInput{
+		Language: "en", PageKind: "situation",
+		Shape: &TopicShape{Advice: []ShapeAdvice{{Slug: "owe-court-decides", Use: "where_it_fits"}}},
+		Statements: []AuditStatement{
+			{Key: "a", Stage: "If you leave", Body: "If you leave early, you may owe rent for the rest of the lease.", Citations: law},
+			{Key: "b", Stage: "If you leave", Concept: "duty-to-mitigate", Body: "Your landlord must make reasonable efforts to rent the home again.", Citations: law},
+			{Key: "c", Stage: "After you move out", Body: "You owe nothing for normal wear.", Citations: law},
+		},
+	}
+	find := func(in AuditInput, code string) string {
+		for _, f := range PageAuditChecks(in) {
+			if f.Code == code && strings.Contains(f.Detail, "owe-court-decides") {
+				return f.Detail
+			}
+		}
+		return ""
+	}
+	if d := find(in, "tip-missing"); !strings.Contains(d, "under statement 1") {
+		t.Fatalf("missing note: %q, want it under statement 1", d)
+	}
+	in.Notes = []AuditNote{{Slug: "owe-court-decides", Kind: "page_note", StatementKey: "b"}}
+	if d := find(in, "tip-misplaced"); !strings.Contains(d, "under statement 1") {
+		t.Fatalf("note under the re-rent statement: %q, want a move to statement 1", d)
+	}
+	in.Notes[0].StatementKey = "a"
+	if d := find(in, "tip-misplaced") + find(in, "tip-missing"); d != "" {
+		t.Fatalf("note under the statement on what you owe: %q", d)
+	}
+	// No statement in the section says what the renter owes.
+	in.Statements[0].Body = "If you leave early, your lease ends when a new renter moves in."
+	if d := find(in, "tip-misplaced"); !strings.Contains(d, "remove it") {
+		t.Fatalf("note with nothing to sit under: %q, want remove", d)
+	}
+	in.Notes = nil
+	if d := find(in, "tip-missing"); d != "" {
+		t.Fatalf("no statement on what you owe, and the note is asked for: %q", d)
+	}
+}
