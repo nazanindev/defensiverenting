@@ -88,8 +88,12 @@ func (pg *PG) ProposeNoLaw(ctx context.Context, playbookID int64, token, concept
 	if err != nil {
 		return err
 	}
-	if !slices.ContainsFunc(pa.Input.Gaps(), func(g AuditConcept) bool { return g.Slug == concept }) {
-		return fmt.Errorf("%q is not a question this page still has to answer", concept)
+	// The question is open, or the page answers it only from a guide or a
+	// legal aid page and no law backs the answer (decided 2026-12-10).
+	open := slices.ContainsFunc(pa.Input.Gaps(), func(g AuditConcept) bool { return g.Slug == concept })
+	weak := pa.Input.isCore(concept) && pa.Input.Guide[concept] == "" && pa.Input.WeakOnly(concept)
+	if !open && !weak {
+		return fmt.Errorf("%q is not a question this page still has to answer, and its answer does not rest on a guide or legal aid alone", concept)
 	}
 	_, err = pg.pool.Exec(ctx, `
 		INSERT INTO nolaw_proposals (playbook_id, concept_slug, searched, proposed_by) VALUES ($1, $2, $3, $4)
@@ -250,6 +254,18 @@ func (pg *PG) checkNoLaw(ctx context.Context, playbookID int64, token, concept, 
 			UPDATE nolaw_proposals SET outcome = $2, checked_by = $3, checked_at = NOW(), check_note = $4 WHERE id = $1`,
 			id, outcome, me, note)
 		return result == "none", err
+	}
+	if result == "none" {
+		// The page already answers from a guide or legal aid. A second
+		// search that finds no law is then not "no law found" with nothing
+		// to say: the answer stays, on the source the page cites.
+		pa, err := pg.auditPage(ctx, pg.pool, playbookID)
+		if err != nil {
+			return false, err
+		}
+		if pa.Input.WeakOnly(concept) {
+			result, note, found = "guide", "The guide or legal aid page the statement already cites.", true
+		}
 	}
 	if result == "guide" {
 		outcome = "guide"

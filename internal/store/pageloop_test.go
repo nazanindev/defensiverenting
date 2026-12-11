@@ -1257,6 +1257,96 @@ func TestPageLoop_theStatesGuideAnswersWhereNoLawDoes(t *testing.T) {
 	}
 }
 
+// Two searches find no law and a legal aid group's guide answers. The
+// statement may stand on it with the site's legal aid note under it. A page
+// that already answers from legal aid alone can ask for the two searches
+// too, and keeps its statement when both find no law.
+func TestPageLoop_legalAidAnswersWhereNoLawDoes(t *testing.T) {
+	pg, page, _, _ := loopPage(t)
+	ctx := context.Background()
+	if _, err := pg.Pool().Exec(ctx, `
+		INSERT INTO topic_questions (topic_id, concept_id, role, stage, position, answer)
+		SELECT pb.topic_id, c.id, 'must', 'Before you move', 10, '' FROM playbooks pb, concepts c
+		WHERE pb.id = $1 AND c.slug = 'duty-to-mitigate'`, page); err != nil {
+		t.Fatal(err)
+	}
+	mint := func(role string) string {
+		t.Helper()
+		tok, err := pg.MintAgent(ctx, "test-run", role, page)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tok
+	}
+	research, checker := mint(store.RoleResearch), mint(store.RoleChecker)
+	if err := pg.ProposeNoLaw(ctx, page, research, "duty-to-mitigate", []string{"the rental act"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := pg.CheckNoLawGuide(ctx, page, checker, "duty-to-mitigate", []string{"court opinions"}, "The legal aid guide for renters: the landlord should try to re-rent."); err != nil {
+		t.Fatal(err)
+	}
+	src, err := pg.UpsertSource(ctx, store.UpsertSourceParams{URL: "https://legalaid.example.org/guide-" + t.Name(), Publisher: "State Legal Aid", Kind: "nonprofit"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	add := store.Move{Kind: store.MoveAdd, Statement: store.IngestStatementParams{
+		BodyMD:      "Your landlord must try to rent the home again as soon as possible.",
+		ConceptSlug: "duty-to-mitigate",
+		Sources:     []store.IngestCitationParams{{SourceID: src.ID, Locator: "Can I break my lease?", Quote: "the landlord should try to re-rent the place as soon as possible", CheckedNow: true, CheckedBy: "test"}}}}
+	change := func(moves ...store.Move) store.Change {
+		return store.Change{PlaybookID: page, Check: "gap", By: store.ActorPageLoop, Session: "test-run", Role: store.RoleResearch, Moves: moves}
+	}
+	res, err := pg.ApplyChange(ctx, change(add))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Kept || !strings.Contains(res.Why, "nonprofit-alone") {
+		t.Fatalf("kept=%v why=%q; legal aid alone with no note still fails", res.Kept, res.Why)
+	}
+	res, err = pg.ApplyChange(ctx, change(add, store.Move{Kind: store.MoveTip, Key: store.KeyAdded, Advice: store.NoLawLegalAidNote}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Kept {
+		t.Fatalf("kept=%v why=%q; the legal aid statement with its note answers the question", res.Kept, res.Why)
+	}
+
+	// The same page with no searches on record: the statement is there and
+	// rests on legal aid alone.
+	if _, err := pg.Pool().Exec(ctx, `DELETE FROM guide_answers`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pg.Pool().Exec(ctx, `DELETE FROM nolaw_proposals`); err != nil {
+		t.Fatal(err)
+	}
+	if err := pg.ProposeNoLaw(ctx, page, research, "duty-to-mitigate", []string{"the rental act"}); err != nil {
+		t.Fatalf("a page that answers from legal aid alone could not ask for the searches: %v", err)
+	}
+	filed, err := pg.CheckNoLaw(ctx, page, checker, "duty-to-mitigate", false, []string{"court opinions"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if filed {
+		t.Fatal("a no-law record was filed beside a cited answer")
+	}
+	if recs, err := pg.PageCoverageRecords(ctx, page); err != nil || len(recs) != 0 {
+		t.Fatalf("records = %+v err=%v; the answer stays, so no no-law record", recs, err)
+	}
+	p, err := pg.TopicPageOf(ctx, page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range p.Findings {
+		if f.Code == "nonprofit-alone" || f.Code == "note-misplaced" {
+			t.Errorf("the page still fails after two searches: %s: %s", f.Code, f.Detail)
+		}
+	}
+	// A question answered from the law cannot ask.
+	if err := pg.ProposeNoLaw(ctx, page, research, "duty-to-mitigate", []string{"the rental act"}); err == nil {
+		t.Fatal("a second finding was taken for a question already settled")
+	}
+}
+
 // An add can go first on the page: a page may have no statement yet in its
 // first section.
 func TestPageLoop_anAddCanGoFirst(t *testing.T) {

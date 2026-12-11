@@ -160,6 +160,32 @@ func (in AuditInput) Gaps() []AuditConcept {
 	return out
 }
 
+// isCore says the topic must answer the concept.
+func (in AuditInput) isCore(concept string) bool {
+	return slices.ContainsFunc(in.Core, func(c AuditConcept) bool { return c.Slug == concept })
+}
+
+// WeakOnly says the page answers the concept, and every statement that
+// does rests on a guide or a legal aid page: none cites the law or a
+// ruling.
+func (in AuditInput) WeakOnly(concept string) bool {
+	n := 0
+	for _, s := range in.Statements {
+		if s.Concept != concept {
+			continue
+		}
+		n++
+		best := noTier
+		for _, c := range s.Citations {
+			best = min(best, SourceTier(c.SourceKind))
+		}
+		if best != sourceTiers["gov_guidance"] && best != sourceTiers["nonprofit"] {
+			return false
+		}
+	}
+	return n > 0
+}
+
 // rightMarker is a statement that gives the renter a right, a limit on the
 // landlord, or a consequence, in the words the guides use.
 var rightMarker = regexp.MustCompile(`(?i)\byou (can|may|could|do not have to|don't have to|have (a|the) right|are entitled|get|keep|owe|lose|still owe)\b|\b(your|the|a) landlord (can|cannot|can't|must|may|has to|is not allowed)\b|\b(a|the) (court|judge) (can|may|must|will)\b|\b(illegal|against the law|not allowed)\b`)
@@ -233,31 +259,46 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 	// A statement may rest on the state's own guide where two searches
 	// found no law (2026-12-09). The site's note that no law was found sits
 	// under it, and the note sits nowhere else.
-	guideNoteAt := map[string]bool{}
+	// A statement may rest on the state's own guide, or on a legal aid
+	// group's, where two searches found no law (decided 2026-12-09 and
+	// 2026-12-10). Each has its own note, and the note sits under that
+	// statement and nowhere else.
+	noteAt := map[string]map[string]bool{NoLawGuideNote: {}, NoLawLegalAidNote: {}}
 	for _, n := range in.Notes {
-		if n.Slug == NoLawGuideNote {
-			guideNoteAt[n.StatementKey] = true
+		if at, ok := noteAt[n.Slug]; ok {
+			at[n.StatementKey] = true
 		}
 	}
-	onGuide := func(s AuditStatement) bool {
+	// weakNote names the note a statement needs: its best source is a guide
+	// or a legal aid page, and two searches found no law for its question.
+	weakNote := func(s AuditStatement) string {
 		if in.Guide[s.Concept] == "" || len(s.Citations) == 0 {
-			return false
+			return ""
 		}
 		best := noTier
 		for _, c := range s.Citations {
 			best = min(best, SourceTier(c.SourceKind))
 		}
-		return best == sourceTiers["gov_guidance"]
-	}
-	for i, s := range in.Statements {
-		if guideNoteAt[s.Key] && !onGuide(s) {
-			add(AuditWarnings, "note-misplaced", i+1, false,
-				fmt.Sprintf("the note %q sits under statement %d, which does not rest on the state's guide alone where two searches found no law: remove it", NoLawGuideNote, i+1))
+		switch best {
+		case sourceTiers["gov_guidance"]:
+			return NoLawGuideNote
+		case sourceTiers["nonprofit"]:
+			return NoLawLegalAidNote
 		}
+		return ""
 	}
-	if guideNoteAt[""] {
-		add(AuditWarnings, "note-misplaced", 0, false,
-			fmt.Sprintf("the note %q sits at the top of the page: it goes under the statement that rests on the state's guide, or it goes", NoLawGuideNote))
+	weakWords := map[string]string{NoLawGuideNote: "the state's guide", NoLawLegalAidNote: "a legal aid group's guide"}
+	for _, slug := range []string{NoLawGuideNote, NoLawLegalAidNote} {
+		for i, s := range in.Statements {
+			if noteAt[slug][s.Key] && weakNote(s) != slug {
+				add(AuditWarnings, "note-misplaced", i+1, false,
+					fmt.Sprintf("the note %q sits under statement %d, which does not rest on %s alone where two searches found no law: remove it", slug, i+1, weakWords[slug]))
+			}
+		}
+		if noteAt[slug][""] {
+			add(AuditWarnings, "note-misplaced", 0, false,
+				fmt.Sprintf("the note %q sits at the top of the page: it goes under the statement that rests on %s, or it goes", slug, weakWords[slug]))
+		}
 	}
 	// What a page says when no law answers a question directly (decided
 	// 2026-12-09): the site's note for that question. It sits under the
@@ -320,11 +361,16 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 		if c.Code == "risks-paired" {
 			continue // said below, with the kind of warning
 		}
-		if c.Code == "below-tier" && c.Stmt > 0 && onGuide(in.Statements[c.Stmt-1]) {
-			if guideNoteAt[in.Statements[c.Stmt-1].Key] {
-				continue
+		if (c.Code == "below-tier" || c.Code == "nonprofit-alone") && c.Stmt > 0 {
+			s := in.Statements[c.Stmt-1]
+			if slug := weakNote(s); slug != "" {
+				if noteAt[slug][s.Key] {
+					continue
+				}
+				c.Detail += fmt.Sprintf(". Two searches found no law here and %s answers: attach %q under statement %d", weakWords[slug], slug, c.Stmt)
+			} else if in.Guide[s.Concept] == "" && in.isCore(s.Concept) {
+				c.Detail += ". If you find no law that answers this, propose that finding with loop nolaw: where a second search agrees, the statement stays with the site's note under it"
 			}
-			c.Detail += fmt.Sprintf(". Two searches found no law here and the state's guide answers: attach %q under statement %d", NoLawGuideNote, c.Stmt)
 		}
 		add(auditGroupOf[c.Code], c.Code, c.Stmt, auditHints[c.Code], c.Detail)
 	}
@@ -899,6 +945,10 @@ var notePairs = map[string]string{"leave-court-may-disagree": "leave-owe-short"}
 // NoLawGuideNote is the site's note under a statement that rests on the
 // state's own guide because no law was found.
 const NoLawGuideNote = "no-law-guide-says"
+
+// NoLawLegalAidNote is the site's note under a statement that rests on a
+// legal aid group's guide because no law was found.
+const NoLawLegalAidNote = "no-law-legal-aid-says"
 
 // StageSpecial is the section for protections a few renters have: abuse,
 // military service, age or disability. MaxSpecial is how many statements a
