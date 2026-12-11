@@ -263,10 +263,26 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 	// group's, where two searches found no law (decided 2026-12-09 and
 	// 2026-12-10). Each has its own note, and the note sits under that
 	// statement and nowhere else.
-	noteAt := map[string]map[string]bool{NoLawGuideNote: {}, NoLawLegalAidNote: {}}
+	noteAt := map[string]map[string]bool{NoLawGuideNote: {}, NoLawLegalAidNote: {}, NoLawDisagreeNote: {}}
 	for _, n := range in.Notes {
 		if at, ok := noteAt[n.Slug]; ok {
 			at[n.StatementKey] = true
+		}
+	}
+	bestTier := func(s AuditStatement) int {
+		best := noTier
+		for _, c := range s.Citations {
+			best = min(best, SourceTier(c.SourceKind))
+		}
+		return best
+	}
+	// rulingOn says another statement answers the same question from a
+	// court ruling or the law: the page then says both, and the guide's
+	// note is the one for sources that disagree.
+	rulingOn := map[string]bool{}
+	for _, s := range in.Statements {
+		if s.Concept != "" && bestTier(s) <= sourceTiers["court_ruling"] {
+			rulingOn[s.Concept] = true
 		}
 	}
 	// weakNote names the note a statement needs: its best source is a guide
@@ -275,20 +291,28 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 		if in.Guide[s.Concept] == "" || len(s.Citations) == 0 {
 			return ""
 		}
-		best := noTier
-		for _, c := range s.Citations {
-			best = min(best, SourceTier(c.SourceKind))
-		}
-		switch best {
+		switch bestTier(s) {
 		case sourceTiers["gov_guidance"]:
+			if rulingOn[s.Concept] {
+				return NoLawDisagreeNote
+			}
 			return NoLawGuideNote
 		case sourceTiers["nonprofit"]:
 			return NoLawLegalAidNote
 		}
 		return ""
 	}
-	weakWords := map[string]string{NoLawGuideNote: "the state's guide", NoLawLegalAidNote: "a legal aid group's guide"}
-	for _, slug := range []string{NoLawGuideNote, NoLawLegalAidNote} {
+	// The note is said once for a question: under the first statement that
+	// rests on the guide. A later one on the same question, such as an
+	// example, is covered by it.
+	noted := map[string]bool{}
+	for _, s := range in.Statements {
+		if slug := weakNote(s); slug != "" && noteAt[slug][s.Key] {
+			noted[s.Concept+"|"+slug] = true
+		}
+	}
+	weakWords := map[string]string{NoLawGuideNote: "the state's guide", NoLawLegalAidNote: "a legal aid group's guide", NoLawDisagreeNote: "the state's guide, beside a court ruling that says otherwise,"}
+	for _, slug := range []string{NoLawGuideNote, NoLawLegalAidNote, NoLawDisagreeNote} {
 		for i, s := range in.Statements {
 			if noteAt[slug][s.Key] && weakNote(s) != slug {
 				add(AuditWarnings, "note-misplaced", i+1, false,
@@ -364,7 +388,7 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 		if (c.Code == "below-tier" || c.Code == "nonprofit-alone") && c.Stmt > 0 {
 			s := in.Statements[c.Stmt-1]
 			if slug := weakNote(s); slug != "" {
-				if noteAt[slug][s.Key] {
+				if noted[s.Concept+"|"+slug] {
 					continue
 				}
 				c.Detail += fmt.Sprintf(". Two searches found no law here and %s answers: attach %q under statement %d", weakWords[slug], slug, c.Stmt)
@@ -945,6 +969,11 @@ var notePairs = map[string]string{"leave-court-may-disagree": "leave-owe-short"}
 // NoLawGuideNote is the site's note under a statement that rests on the
 // state's own guide because no law was found.
 const NoLawGuideNote = "no-law-guide-says"
+
+// NoLawDisagreeNote is the site's note under a statement that rests on
+// the state's guide where a lower court's ruling on a rented home, in a
+// statement of its own, says otherwise.
+const NoLawDisagreeNote = "no-law-sources-disagree"
 
 // NoLawLegalAidNote is the site's note under a statement that rests on a
 // legal aid group's guide because no law was found.
