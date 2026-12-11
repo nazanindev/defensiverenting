@@ -666,7 +666,7 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 		// A special protections statement may run longer (MaxSpecialWords).
 		stPage := page
 		stPage.Long = in.Shape != nil && s.Stage == StageSpecial
-		for _, v := range voice.LintOn(in.Language, map[string]string{"body_md": body}, stPage) {
+		for _, v := range voice.LintOn(in.Language, map[string]string{"body_md": in.withoutNoStep(s)}, stPage) {
 			// The risk rules are said once, under warnings.
 			if strings.Contains(v, "a court judges only afterwards") || strings.Contains(v, "tells the renter they owe nothing") {
 				continue
@@ -724,7 +724,7 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 		extras := 0
 		keptOnce := map[string]bool{}
 		for i, s := range in.Statements {
-			n := len(strings.Fields(s.Body))
+			n := len(strings.Fields(in.withoutNoStep(s)))
 			maxWords := sh.Size.MaxStatementWords
 			if maxWords > 0 && s.Stage == StageSpecial {
 				// Four statements hold every protection a state gives. At
@@ -959,6 +959,18 @@ const (
 	// MaxSpecialWords is how long one of those statements may run.
 	MaxSpecialWords = voice.PlainLongWords
 )
+
+// withoutNoStep returns a statement's words without the site's sentence
+// that the law sets no step, where two searches confirmed it. The sentence
+// is the site's own and fixed, so it does not count toward the statement's
+// length: a statement at the cap could otherwise never take it.
+func (in AuditInput) withoutNoStep(s AuditStatement) string {
+	body := strings.TrimSpace(s.Body)
+	if in.NoStep[s.Concept] && strings.HasSuffix(collapseWS(body), NoStepSentence) {
+		return strings.TrimSpace(strings.TrimSuffix(collapseWS(body), NoStepSentence))
+	}
+	return body
+}
 
 // NoStepSentence is what a statement says where the law lets the renter
 // act and sets no step for it.

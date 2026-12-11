@@ -105,6 +105,24 @@ func loop(ctx context.Context, pg *store.PG, args []string) {
 			fatal(err)
 		}
 		fmt.Printf("page %d: the finding that the law sets no step for %s waits for a second search\n", id, *concept)
+	case "settle":
+		// A person's decision on a second search that came back in doubt.
+		fs := flag.NewFlagSet("loop settle", flag.ExitOnError)
+		concept := fs.String("concept", "", "the question's concept slug")
+		as := fs.String("as", "", "no-step or guide")
+		by := fs.String("by", "", "the reviewer who decided")
+		note := fs.String("note", "", "why")
+		todo := fs.Int64("todo", 0, "the to-do the second search filed, closed with the decision")
+		id := idAndFlags(fs, args[1:])
+		if err := pg.SettleSearch(ctx, id, *concept, *as, *by, *note); err != nil {
+			fatal(err)
+		}
+		if *todo != 0 {
+			if err := pg.ClosePageFlag(ctx, *todo, *by, *note); err != nil {
+				fatal(err)
+			}
+		}
+		fmt.Printf("page %d: %s settled as %s by %s\n", id, *concept, *as, *by)
 	case "reset":
 		fs := flag.NewFlagSet("loop reset", flag.ExitOnError)
 		id := idAndFlags(fs, args[1:])

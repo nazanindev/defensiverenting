@@ -335,3 +335,58 @@ func (pg *PG) PageCoverageRecords(ctx context.Context, playbookID int64) ([]Cove
 	}
 	return out, rows.Err()
 }
+
+// SettleSearch records a person's decision on a second search that came
+// back in doubt (decided 2026-12-10). The second agent says "found" when it
+// is not sure, and files a to-do for a person. When the person reads what
+// it found and decides the law sets no step, or that no law answers and
+// the guide stands, this writes the same record an agreeing second search
+// would have. as is "no-step" or "guide". Only a reviewer may settle, a
+// finding must have come back "found" for the page and question, and why
+// is kept with the record.
+func (pg *PG) SettleSearch(ctx context.Context, playbookID int64, concept, as, by, why string) error {
+	concept, by, why = strings.TrimSpace(concept), strings.TrimSpace(by), strings.TrimSpace(why)
+	if !isReviewer(by) {
+		return errors.New("a second search in doubt is settled by a person: name the reviewer with -by")
+	}
+	if why == "" {
+		return errors.New("say why, with -note")
+	}
+	about, kind := "", ""
+	switch as {
+	case "no-step":
+		about, kind = "step", "no_step"
+	case "guide":
+		about, kind = "law", "near"
+	default:
+		return errors.New("settle as no-step or guide")
+	}
+	var searched []string
+	err := pg.pool.QueryRow(ctx, `
+		SELECT searched FROM nolaw_proposals
+		WHERE playbook_id = $1 AND concept_slug = $2 AND about = $3 AND outcome = 'found'
+		ORDER BY checked_at DESC LIMIT 1`, playbookID, concept, about).Scan(&searched)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return fmt.Errorf("no second search came back in doubt for %q on page %d", concept, playbookID)
+	}
+	if err != nil {
+		return err
+	}
+	place, _, err := pg.pagePlace(ctx, playbookID)
+	if err != nil {
+		return err
+	}
+	tag, err := pg.pool.Exec(ctx, `
+		INSERT INTO guide_answers (jurisdiction_id, concept_id, kind, guide, searched, checked_by)
+		SELECT j.id, c.id, $3, $4, $5, $6 FROM jurisdictions j, concepts c WHERE j.slug = $1 AND c.slug = $2
+		ON CONFLICT (jurisdiction_id, concept_id, kind) DO UPDATE
+		SET guide = EXCLUDED.guide, searched = EXCLUDED.searched, checked_by = EXCLUDED.checked_by, checked_at = NOW()`,
+		place, concept, kind, why, searched, by)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("no place %q or no concept %q: %w", place, concept, ErrNotFound)
+	}
+	return nil
+}

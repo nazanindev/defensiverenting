@@ -1563,3 +1563,64 @@ func TestPageLoop_theLawSetsNoStep(t *testing.T) {
 		t.Fatalf("kept=%v why=%q err=%v", res.Kept, res.Why, err)
 	}
 }
+
+// A second search in doubt says "found" and leaves the question for a
+// person. The person's decision that the law sets no step does what an
+// agreeing second search would have done. An agent cannot settle it.
+func TestPageLoop_aPersonSettlesASearchInDoubt(t *testing.T) {
+	pg, page, keys, _ := loopPage(t)
+	ctx := context.Background()
+	if _, err := pg.Pool().Exec(ctx, `
+		WITH q AS (
+			INSERT INTO topic_questions (topic_id, concept_id, role, stage, position, answer)
+			SELECT pb.topic_id, c.id, 'must', 'Before you move', 10, '' FROM playbooks pb, concepts c
+			WHERE pb.id = $1 AND c.slug = 'constructive-eviction'
+			ON CONFLICT DO NOTHING)
+		UPDATE statements SET concept_id = (SELECT id FROM concepts WHERE slug = 'constructive-eviction')
+		WHERE key = $2::uuid`, page, keys[2]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pg.Pool().Exec(ctx, `
+		UPDATE playbook_statements ps SET stage = 'Before you move'
+		FROM statements s WHERE s.id = ps.statement_id AND ps.playbook_id = $1 AND s.key = $2::uuid`, page, keys[2]); err != nil {
+		t.Fatal(err)
+	}
+	research, err := pg.MintAgent(ctx, "test-run", store.RoleResearch, page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checker, err := pg.MintAgent(ctx, "test-run", store.RoleChecker, page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := pg.SettleSearch(ctx, page, "constructive-eviction", "no-step", "nazanin", "read both statutes"); err == nil {
+		t.Fatal("a decision was taken with no second search on record")
+	}
+	if err := pg.ProposeNoStep(ctx, page, research, "constructive-eviction", []string{"the rental act"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pg.CheckNoLaw(ctx, page, checker, "constructive-eviction", true, []string{"court opinions"}, "In doubt: a statute sets a notice for another case."); err != nil {
+		t.Fatal(err)
+	}
+	if err := pg.SettleSearch(ctx, page, "constructive-eviction", "no-step", store.ActorPageLoop, "read both statutes"); err == nil {
+		t.Fatal("an agent settled a search in doubt")
+	}
+	if err := pg.SettleSearch(ctx, page, "constructive-eviction", "no-step", "nazanin", ""); err == nil {
+		t.Fatal("a decision with no reason was taken")
+	}
+	if err := pg.SettleSearch(ctx, page, "constructive-eviction", "no-step", "nazanin", "The statute's notice is for another case."); err != nil {
+		t.Fatal(err)
+	}
+	before := bodies(t, pg, page)
+	say := store.Change{PlaybookID: page, Check: "section-no-step", CheckKey: keys[2], By: store.ActorPageLoop, Session: "test-run", Role: store.RoleResearch,
+		Moves: []store.Move{{Kind: store.MoveWords, Key: keys[2], Statement: store.IngestStatementParams{BodyMD: before[2] + " " + store.NoStepSentence}}}}
+	res, err := pg.ApplyChange(ctx, say)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The second search's to-do is still open and is the person's to close;
+	// the sentence itself is now allowed.
+	if strings.Contains(res.Why, "no-step-unconfirmed") {
+		t.Fatalf("why=%q; the person's decision confirms the finding", res.Why)
+	}
+}
