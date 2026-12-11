@@ -520,3 +520,33 @@ func TestPageAuditSpecialStatementMayRunLong(t *testing.T) {
 		t.Error("a 96-word statement outside the section passed the word caps")
 	}
 }
+
+// A rule that rests on a court ruling alone says a court said it. A worked
+// example, a ruling beside a statute, and a ruling cited because it quotes
+// the statute are left alone.
+func TestPageAuditRulingSaysSo(t *testing.T) {
+	ruling := []QualityCitation{{SourceKind: "court_ruling", URL: "https://cases.example.gov/1", Locator: "74 N.J. 446 (1977)", Quote: "the landlord must make reasonable efforts to re-let", Checked: true}}
+	law := QualityCitation{SourceKind: "statute", URL: "https://law.example.gov/1", Locator: "§ 1", Quote: "the landlord shall re-let", Checked: true}
+	via := []QualityCitation{{SourceKind: "court_ruling", URL: "https://cases.example.gov/2", Locator: "quoting IC 32-31-3-12(a)", Quote: "the landlord shall return the deposit", Checked: true}}
+	in := AuditInput{
+		Language: "en", PageKind: "situation",
+		Statements: []AuditStatement{
+			{Key: "a", Body: "Your landlord must try to rent the home again.", Citations: ruling},
+			{Key: "b", Body: "A court said your landlord must try to rent the home again.", Citations: ruling},
+			{Key: "c", Body: "For example, say you have 4 months left at $1,000 a month. You may owe about $2,000.", Citations: ruling},
+			{Key: "d", Body: "Your landlord must try to rent the home again soon.", Citations: append(slices.Clone(ruling), law)},
+			{Key: "e", Body: "Your landlord must return your deposit.", Citations: via},
+			{Key: "f", Body: "Say you leave 6 months early at $1,000 a month. You may owe about $2,000.", Citations: ruling},
+		},
+		Notes: []AuditNote{{Slug: "money-example", Kind: "tip", StatementKey: "f"}},
+	}
+	var at []int
+	for _, f := range PageAuditChecks(in) {
+		if f.Code == "ruling-unsaid" {
+			at = append(at, f.Stmt)
+		}
+	}
+	if !slices.Equal(at, []int{1}) {
+		t.Fatalf("ruling-unsaid on statements %v, want only 1", at)
+	}
+}

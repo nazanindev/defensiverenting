@@ -324,6 +324,36 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 				fmt.Sprintf("the note %q sits at the top of the page: it goes under the statement that rests on %s, or it goes", slug, weakWords[slug]))
 		}
 	}
+	// A rule that rests on a court ruling alone says a court said it
+	// (decided 2026-12-10). The source line names the court, but a renter
+	// should not have to read it to know the rule is a court's and not a
+	// statute's. A worked example under the rule is left alone, and so is a
+	// ruling cited only because it quotes the statute.
+	example := map[string]bool{}
+	for _, n := range in.Notes {
+		if n.Slug == "money-example" {
+			example[n.StatementKey] = true
+		}
+	}
+	for i, s := range in.Statements {
+		body := strings.TrimSpace(s.Body)
+		if sharedStatement(s.Citations) || example[s.Key] || strings.HasPrefix(body, "For example") || courtSaid.MatchString(body) {
+			continue
+		}
+		rulings, other := 0, false
+		for _, c := range s.Citations {
+			switch {
+			case c.SourceKind == "court_ruling" && !quotesStatute.MatchString(c.Locator):
+				rulings++
+			case c.SourceKind != "editorial":
+				other = true
+			}
+		}
+		if rulings > 0 && !other {
+			add(AuditSources, "ruling-unsaid", i+1, false,
+				fmt.Sprintf("statement %d states a rule from a court ruling alone and does not say so: say a court said it, in a few words (\"A court said\", \"Courts say\"), and change nothing else", i+1))
+		}
+	}
 	// What a page says when no law answers a question directly (decided
 	// 2026-12-09): the site's note for that question. It sits under the
 	// statement on what the law does give, when two searches recorded one.
@@ -969,6 +999,13 @@ var notePairs = map[string]string{"leave-court-may-disagree": "leave-owe-short"}
 // NoLawGuideNote is the site's note under a statement that rests on the
 // state's own guide because no law was found.
 const NoLawGuideNote = "no-law-guide-says"
+
+// courtSaid matches a statement that says its rule is a court's.
+var courtSaid = regexp.MustCompile(`(?i)\b(courts?|judges?|ruling|rulings|ruled)\b`)
+
+// quotesStatute matches the locator of a ruling cited because it quotes the
+// statute, where the statute's own site cannot be read.
+var quotesStatute = regexp.MustCompile(`(?i)\bquoting (IC \d|[^,;]*§|[^,;]*\bCode\b)`)
 
 // NoLawDisagreeNote is the site's note under a statement that rests on
 // the state's guide where a lower court's ruling on a rented home, in a
