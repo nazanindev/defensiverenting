@@ -1009,6 +1009,20 @@ type keyChooser struct {
 	// stage (approvals, the authoring form, re-drafts) do not wipe them.
 	stageOf map[string]string
 	stages  map[string]bool
+	// folds is where a statement goes whose heading the topic dropped.
+	folds map[string]string
+}
+
+// stageFolds says, by topic, which heading took over a heading the topic
+// no longer has. A page written under the old headings is saved under the
+// new ones, so a revision of a live page opens and no statement loses its
+// place. Repairs (decided 2026-12-11): an inspection and moving out are
+// options a renter has when the landlord has not fixed the problem.
+var stageFolds = map[string]map[string]string{
+	"repairs-and-habitability": {
+		"Get your home inspected": "If it is still not fixed",
+		"Moving out":              "If it is still not fixed",
+	},
 }
 
 func newKeyChooser(ctx context.Context, tx pgx.Tx, playbookID int64) (*keyChooser, error) {
@@ -1018,11 +1032,13 @@ func newKeyChooser(ctx context.Context, tx pgx.Tx, playbookID int64) (*keyChoose
 	}
 	kc := &keyChooser{byBody: byBody, used: map[string]bool{}, stageOf: map[string]string{}, stages: map[string]bool{}}
 	var stages []string
+	var topic string
 	if err := tx.QueryRow(ctx, `
-		SELECT t.stages FROM playbooks pb JOIN topics t ON t.id = pb.topic_id WHERE pb.id = $1`,
-		playbookID).Scan(&stages); err != nil {
+		SELECT t.stages, t.slug FROM playbooks pb JOIN topics t ON t.id = pb.topic_id WHERE pb.id = $1`,
+		playbookID).Scan(&stages, &topic); err != nil {
 		return nil, fmt.Errorf("read topic stages: %w", err)
 	}
+	kc.folds = stageFolds[topic]
 	for _, st := range stages {
 		kc.stages[st] = true
 	}
@@ -1054,17 +1070,25 @@ func newKeyChooser(ctx context.Context, tx pgx.Tx, playbookID int64) (*keyChoose
 }
 
 // stage returns the stage statement i lands under: the one the save passed,
-// which must be one of the topic's, or else the one its key already had,
-// dropped quietly when the topic's list no longer has it.
+// which must be one of the topic's, or else the one its key already had.
+// A heading the topic dropped becomes the heading that took it over
+// (stageFolds), and is dropped quietly where none did.
 func (kc *keyChooser) stage(i int, sp IngestStatementParams, key string) (string, error) {
 	if st := strings.TrimSpace(sp.Stage); st != "" {
-		if !kc.stages[st] {
-			return "", fmt.Errorf("statement %d: stage %q is not one of this topic's stages", i, st)
+		if kc.stages[st] {
+			return st, nil
 		}
+		if to := kc.folds[st]; kc.stages[to] {
+			return to, nil
+		}
+		return "", fmt.Errorf("statement %d: stage %q is not one of this topic's stages", i, st)
+	}
+	st := kc.stageOf[key]
+	if kc.stages[st] {
 		return st, nil
 	}
-	if st := kc.stageOf[key]; kc.stages[st] {
-		return st, nil
+	if to := kc.folds[st]; kc.stages[to] {
+		return to, nil
 	}
 	return "", nil
 }

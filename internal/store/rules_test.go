@@ -116,6 +116,32 @@ func TestStage_savedCarriedAndChecked(t *testing.T) {
 	}
 }
 
+// A heading the topic dropped is saved as the heading that took it over.
+func TestStage_droppedHeadingFolds(t *testing.T) {
+	pg, j := rulesFixture(t)
+	ctx := context.Background()
+	if err := ingestTagged(t, pg, j.ID, "repairs-and-habitability", "draft", "",
+		[2]string{"code-inspection", "Get your home inspected"},
+		[2]string{"rent-withholding", "If it is still not fixed"},
+		[2]string{"constructive-eviction", "Moving out"}); err != nil {
+		t.Fatal(err)
+	}
+	pw, err := pg.AuthorGetPlaybook(ctx, pageID(t, pg, j.ID, "repairs-and-habitability", "draft"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, s := range pw.Statements {
+		if s.Stage != "If it is still not fixed" {
+			t.Errorf("statement %d sits under %q", i+1, s.Stage)
+		}
+	}
+	// The fold belongs to one topic. Another topic still refuses the heading.
+	err = ingestTagged(t, pg, j.ID, "security-deposits", "draft", "", [2]string{"", "Moving out"})
+	if err == nil || !strings.Contains(err.Error(), "not one of this topic's stages") {
+		t.Fatalf("a dropped repairs heading saved on another topic: %v", err)
+	}
+}
+
 func TestRulesAnswers_lookupByTag(t *testing.T) {
 	pg, j := rulesFixture(t)
 	ctx := context.Background()
