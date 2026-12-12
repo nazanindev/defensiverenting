@@ -35,6 +35,27 @@ A page where nothing fails and only a read is left (statements the reader has no
 3. **A person passes the pilot** on the topic's screen. Until then a claim on any other place is refused. No command passes a pilot.
 4. **The rest**, five pages a run. A second claim in a state is refused: agents on one state share a source site.
 
+## Before the next topic
+
+What the first full topic (Breaking a Lease, finished 2026-12-11) showed. Do these before the pilot.
+
+1. **Give the section reader this topic's headings.** The section reader's instructions in `page-loop.js` name the five Breaking a Lease headings and the question each one asks. A topic with other headings needs its own lines there, or better, the question of each heading stored on the topic. Then set `topics.section_read` before the pilot, so no page becomes ready without the read.
+2. **Read the top of a pilot page as the renter would.** The checks cannot see tone. A person wrote the topic's intro frame (`topics.intro_before`, `topics.intro_after`) after reading a finished page and finding it read as a threat. Write the frame with her before the full run, not after.
+3. **Read each risk class by hand once the pages pass.** A check that looks for exact words misses the next wording. Six pages promised a renter money with no warning because the rule knew "you can recover" and not "you can then recover" or "a court can order twice the deposit". After the run, list every statement that promises money, tells the renter to leave, or names a step with a risk, and read them against the notes on the page. Then widen the rule and test it with the sentences it missed.
+4. **A statement can need two warnings.** The rule once gave each statement the first risk it found and stopped.
+5. **Audit the topic again after any change to a note's words.** A new sentence in the small claims note made an unrelated Ohio statement look like a repeat of it.
+6. **Look at what a fix took out.** A fix that adds an answer to a full page merges or cuts to stay under the caps, and a re-read can refuse a sentence an earlier reader passed. Both lose true lines without a failing check. Read the claims changed on the pages the loop fixed: South Carolina and North Carolina each lost a line this way.
+7. **Look at each new statement that rests on a ruling.** The research agent finds rulings well and reports their limits (an order that says it is not precedent, a ruling that rests on a business lease). Those limits are in its report, not on the page. A person decides whether the statement stands.
+8. **Changing a note at the top of a page changes every section's read.** Carry the verdicts over in the same migration when the note says nothing about a section's answer (see migration 000119).
+
+Running it:
+
+- One page alone first, and read its whole trail, before any batch. The first test page found four faults in the run itself.
+- Then two runs of five pages in one workflow. Ten ordinary pages took about ten minutes.
+- Keep the tunnel alive with a check that runs a real query. A stale tunnel keeps its port open and every command hangs.
+- Agents keep their files in the scratchpad. Check `git status` for stray folders before a commit.
+- A column the local command reads must be deployed before the run: push, wait for the deploy, rebuild `bin/triage`, then start.
+
 ## The agents of a page
 
 Each holds a token for its job and its page. The command reads the job from the token.

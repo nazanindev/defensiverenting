@@ -283,7 +283,10 @@ const results = await pipeline(
       if (!(readOnly && round === 1 && p.unread === 0)) {
         let read = await agent(reader(p), { label: `read ${p.place}${tag}`, phase: 'Read', schema: READ })
         out = { ...out, read }
-        if (!read || read.refused) return out
+        // A reader with nothing to read sometimes reports that as a refusal.
+        // It is not a reason to stop: if a check still fails, the section
+        // reader's own command refuses.
+        if (!read) return out
         if (read.left > 0) {
           // The reader left a to-do on each statement it did not pass. The
           // research agent gets one go at them, then the reader reads again.
@@ -293,7 +296,7 @@ const results = await pipeline(
           if (out.research && out.research.stuck_reason) return out
           read = await agent(reader(p), { label: `read again ${p.place}${tag}`, phase: 'Read', schema: READ })
           out = { ...out, read }
-          if (!read || read.left > 0 || read.refused) return out
+          if (!read || read.left > 0) return out
         }
       }
       if (!p.section) return out
