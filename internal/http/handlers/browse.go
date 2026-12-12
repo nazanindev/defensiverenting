@@ -1082,7 +1082,7 @@ func adviceLines(advice []store.Advice) (notes []tmpl.AdviceLine, placed, tips m
 		if a.Retired {
 			continue
 		}
-		line := tmpl.AdviceLine{Lead: a.Lead, BodyHTML: content.RenderMarkdown(a.BodyMD)}
+		line := tmpl.AdviceLine{Lead: a.Lead, Tone: a.Tone, BodyHTML: content.RenderMarkdown(a.BodyMD)}
 		for _, c := range a.Citations {
 			if c.CheckedAt != nil && c.DriftAt == nil {
 				line.Chip = &tmpl.CitationChip{SourceID: c.SourceID, URL: c.URL, Label: c.Publisher, SourceKind: c.Kind}

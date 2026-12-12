@@ -139,3 +139,20 @@ func TestIntroInTopicFrame(t *testing.T) {
 		t.Fatalf("other language: got %q", got)
 	}
 }
+
+// Notes at the top of a page are boxed by tone, the severe ones first, and a
+// tone with no note gets no box.
+func TestNoteGroupsByTone(t *testing.T) {
+	got := tmpl.NoteGroups([]tmpl.AdviceLine{
+		{Lead: "owe"}, {Lead: "no law", Tone: "info"}, {Lead: "condemn", Tone: "severe"}, {Lead: "court"},
+	})
+	if len(got) != 3 || got[0].Tone != "severe" || got[1].Tone != "" || got[2].Tone != "info" {
+		t.Fatalf("groups = %+v", got)
+	}
+	if len(got[1].Notes) != 2 || got[1].Notes[0].Lead != "owe" || got[1].Notes[1].Lead != "court" {
+		t.Fatalf("ordinary notes = %+v; they keep their order", got[1].Notes)
+	}
+	if g := tmpl.NoteGroups([]tmpl.AdviceLine{{Lead: "owe"}}); len(g) != 1 || g[0].Tone != "" {
+		t.Fatalf("one tone, one box: %+v", g)
+	}
+}

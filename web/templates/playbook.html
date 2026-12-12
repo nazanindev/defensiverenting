@@ -61,11 +61,11 @@
           {{/* ADR-016 A3: what every renter on this page should hear once,
                before any rule: the topic disclaimer and the risk the
                statements below no longer repeat. */}}
-          {{if .PageNotes}}
-          <div class="page-notes" role="note">
-            <svg class="page-notes-icon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 3 22 20H2Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 10v5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="17.5" r="1.2" fill="currentColor"/></svg>
+          {{range noteGroups .PageNotes}}
+          <div class="page-notes{{with .Tone}} note-{{.}}{{end}}" role="note">
+            {{template "note-icon" .Tone}}
             <div class="page-notes-body">
-            {{range .PageNotes}}
+            {{range .Notes}}
             {{template "advice-note" (noteIn $l .)}}
             {{end}}
             </div>
@@ -221,8 +221,8 @@
               {{/* A page warning about this step, said here instead of at
                    the top (ADR-016, 2026-10-13). */}}
               {{range .Notes}}
-              <div class="statement-note" role="note">
-                <svg class="page-notes-icon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 3 22 20H2Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 10v5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="17.5" r="1.2" fill="currentColor"/></svg>
+              <div class="statement-note{{with .Tone}} note-{{.}}{{end}}" role="note">
+                {{template "note-icon" .Tone}}
                 {{template "advice-note" (noteIn $l .)}}
               </div>
               {{end}}

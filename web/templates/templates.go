@@ -56,6 +56,7 @@ func funcMap() template.FuncMap {
 		"sourceLine": SourceLineFor,
 		"sourceFrom": SourceFromFor,
 		"noteIn":     NoteFor,
+		"noteGroups": NoteGroups,
 		"mod":        func(a, b int) int { return a % b },
 		"add":        func(a, b int) int { return a + b },
 		"absURL": func(path string) string {
@@ -175,6 +176,32 @@ type Note struct {
 	Lead     string
 	BodyHTML template.HTML
 	Source   *SourceFrom
+}
+
+// NoteGroup is the notes of one tone at the top of a page. Each tone gets
+// its own box, so a severe warning is not read as part of an ordinary one.
+type NoteGroup struct {
+	Tone  string
+	Notes []AdviceLine
+}
+
+// NoteGroups sorts a page's top notes into boxes by tone: severe first, then
+// the ordinary warnings, then the notes that only inform. A tone with no
+// note gets no box.
+func NoteGroups(lines []AdviceLine) []NoteGroup {
+	var out []NoteGroup
+	for _, tone := range []string{"severe", "", "info"} {
+		g := NoteGroup{Tone: tone}
+		for _, l := range lines {
+			if l.Tone == tone {
+				g.Notes = append(g.Notes, l)
+			}
+		}
+		if len(g.Notes) > 0 {
+			out = append(out, g)
+		}
+	}
+	return out
 }
 
 // NoteFor prepares a page note for the "advice-note" partial.
@@ -680,7 +707,11 @@ type RenderedStatement struct {
 // 2026-10-09): the text and the source that backs it, nothing else.
 type AdviceLine struct {
 	// Lead is a note's few bold opening words, "" for none.
-	Lead     string
+	Lead string
+	// Tone is a note's colour: "" for an ordinary warning, "severe" for a
+	// step that can cost the renter their home, "info" for a note that
+	// says how solid an answer is.
+	Tone     string
 	BodyHTML template.HTML
 	// Chip is the backing source; nil for the site's own voice.
 	Chip *CitationChip

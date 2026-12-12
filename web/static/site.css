@@ -2,7 +2,8 @@
 
 /* ADR-032 D1: one serif, flat color, plain shapes. One flat off-white page,
    no gradient, no shadows, no load animation. Two accents: the brand oxblood
-   and a deep teal for the second stage. Warnings amber, tips green. */
+   and a deep teal for the second stage. Warnings amber, tips green; a severe
+   warning red and a note that only informs grey. */
 :root {
   /* One reading measure for guide text and every box beside it. In rem, not
      ch: a ch is the box's own font size, so a .98rem note box and a 1.1rem
@@ -19,6 +20,12 @@
   --amber-bg:   #fbf0d6;
   --amber-ink:  #4a3608;
   --amber-line: #8a6410;
+  --red-bg:     #fbe3de;
+  --red-ink:    #5c130d;
+  --red-line:   #b3261e;
+  --grey-bg:    #efecea;
+  --grey-ink:   #403b38;
+  --grey-line:  #6f6763;
   --green-bg:   #e6efdf;
   --green-ink:  #24401c;
   --green-line: #3a6b2a;
@@ -384,6 +391,16 @@ h1 {
 .note-lead { font-weight: 700; }
 .note-source { margin-top: 2px; }
 .page-notes a, .statement-note a { color: inherit; }
+
+/* A note's tone (2026-12-11). Red is kept for the few steps that can cost a
+   renter their home. Grey is for a note that says how solid an answer is,
+   which is not a warning. Each also has its own icon. */
+.note-severe { background: var(--red-bg); color: var(--red-ink); }
+.note-severe .page-notes-icon { color: var(--red-line); }
+.note-info { background: var(--grey-bg); color: var(--grey-ink); }
+.note-info .page-notes-icon { color: var(--grey-line); }
+/* Boxes of different tones at the top of a page sit close together. */
+.page-notes + .page-notes { margin-top: -8px; }
 
 /* A page warning said under the step it is about. */
 .statement-note {

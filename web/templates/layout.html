@@ -32,6 +32,11 @@
 */}}
 {{define "advice-note"}}<div class="page-note">{{with .Lead}}<strong class="note-lead">{{.}}</strong> {{end}}{{.BodyHTML}}{{with .Source}}<div class="note-source">{{template "source-from" .}}</div>{{end}}</div>{{end}}
 
+{{/* The icon of a note says its tone as well as its colour does: an octagon
+     for a severe warning, a circled i for a note that only informs, the
+     triangle for the rest. Takes the tone. */}}
+{{define "note-icon"}}{{if eq . "severe"}}<svg class="page-notes-icon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M8.2 3h7.6L21 8.2v7.6L15.8 21H8.2L3 15.8V8.2Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 7.5v6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="16.6" r="1.2" fill="currentColor"/></svg>{{else if eq . "info"}}<svg class="page-notes-icon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 11v6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="7.6" r="1.2" fill="currentColor"/></svg>{{else}}<svg class="page-notes-icon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 3 22 20H2Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 10v5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="17.5" r="1.2" fill="currentColor"/></svg>{{end}}{{end}}
+
 {{define "source-from"}}<span class="source-from">{{.From}} <a href="{{.Line.URL}}" data-out="{{.Line.SourceID}}"{{if .Line.External}} target="_blank" rel="noopener noreferrer"{{end}}>{{.Line.Text}}</a>.</span>{{end}}
 
 {{/*

@@ -25,7 +25,11 @@ type Advice struct {
 	Warns  string // a page note's risk: "owe", "evict", "award", "condemn", or ""
 	BodyMD string
 	// Lead is a page note's few bold opening words; "" for none.
-	Lead      string
+	Lead string
+	// Tone is how loud the note is: "" for an ordinary warning, "severe"
+	// for a step that can cost the renter their home, "info" for a note
+	// that says how solid an answer is. Loaded with a page's advice.
+	Tone      string
 	SiteVoice bool
 	Retired   bool
 	// StatementKey is the statement a tip sits under on this page; for a
@@ -91,7 +95,7 @@ func (pg *PG) PageAdvice(ctx context.Context, playbookID int64) ([]Advice, error
 func pageAdvice(ctx context.Context, q rowQuerier, playbookID int64) ([]Advice, error) {
 	rows, err := q.Query(ctx, `
 		SELECT a.id, a.slug, a.kind, COALESCE(a.warns, ''), a.body_md, COALESCE(a.lead, ''), a.site_voice,
-		       a.retired_at IS NOT NULL, COALESCE(pa.statement_key::text, '')
+		       a.retired_at IS NOT NULL, COALESCE(pa.statement_key::text, ''), a.tone
 		FROM playbook_advice pa
 		JOIN advice a ON a.id = pa.advice_id
 		WHERE pa.playbook_id = $1
@@ -102,7 +106,7 @@ func pageAdvice(ctx context.Context, q rowQuerier, playbookID int64) ([]Advice, 
 	var out []Advice
 	for rows.Next() {
 		var a Advice
-		if err := rows.Scan(&a.ID, &a.Slug, &a.Kind, &a.Warns, &a.BodyMD, &a.Lead, &a.SiteVoice, &a.Retired, &a.StatementKey); err != nil {
+		if err := rows.Scan(&a.ID, &a.Slug, &a.Kind, &a.Warns, &a.BodyMD, &a.Lead, &a.SiteVoice, &a.Retired, &a.StatementKey, &a.Tone); err != nil {
 			rows.Close()
 			return nil, err
 		}
