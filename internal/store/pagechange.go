@@ -430,7 +430,8 @@ func (pg *PG) ApplyChange(ctx context.Context, c Change) (ChangeResult, error) {
 				UPDATE statement_proposals
 				   SET status = 'superseded', decided_by = $2, decided_at = NOW(), snoozed_until = NULL,
 				       decision_note = 'The statement left the page in a page loop change'
-				 WHERE statement_key = ANY($1::uuid[]) AND status IN ('pending', 'snoozed')`, gone, c.By); err != nil {
+				 WHERE statement_key = ANY($1::uuid[]) AND status IN ('pending', 'snoozed')
+				   AND NOT (id = ANY(COALESCE($3, '{}')::bigint[]))`, gone, c.By, c.Resolves); err != nil {
 				return err
 			}
 		}
@@ -439,9 +440,12 @@ func (pg *PG) ApplyChange(ctx context.Context, c Change) (ChangeResult, error) {
 				UPDATE statement_proposals sp
 				   SET status = 'superseded', decided_by = $2, decided_at = NOW(), snoozed_until = NULL, decision_note = $3
 				 WHERE sp.id = ANY($1) AND sp.reason = $4 AND sp.status IN ('pending', 'snoozed')
-				   AND EXISTS (SELECT 1 FROM playbook_statements ps JOIN statements s ON s.id = ps.statement_id
-				               WHERE ps.playbook_id = $5 AND s.key = sp.statement_key)`,
-				c.Resolves, c.By, note, ReasonReviewerFlag, c.PlaybookID)
+				   AND (EXISTS (SELECT 1 FROM playbook_statements ps JOIN statements s ON s.id = ps.statement_id
+				                WHERE ps.playbook_id = $5 AND s.key = sp.statement_key)
+				        -- A change may do a to-do by merging its statement
+				        -- away or cutting it: the to-do is still this page's.
+				        OR sp.statement_key = ANY($6::uuid[]))`,
+				c.Resolves, c.By, note, ReasonReviewerFlag, c.PlaybookID, gone)
 			if err != nil {
 				return err
 			}

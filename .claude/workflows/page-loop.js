@@ -208,7 +208,7 @@ When a section fails, say in one or two short sentences what a renter does not l
 Write sections.json with a verdict for every section that is not "passed":
 {"page": ${p.page}, "sections": [{"section": "<heading>", "verdict": "pass"}, {"section": "<heading>", "verdict": "fail", "reason": "<what a renter does not learn>", "keys": ["<statement key>"]}]}
 Then: ${cmd} loop sections ${p.page} sections.json -token ${p.section}
-Keep the file in a folder of your own named page-${p.page}.
+Other agents share the scratchpad. Keep the file in a folder of your own there named page-${p.page}, never in the project folder, and pass its full path to the command.
 
 A command that refuses says why. Do not look for a way around a refusal. Report it in "refused".`
 
@@ -281,9 +281,20 @@ const results = await pipeline(
       const tag = round > 1 ? ` (${round})` : ''
       // A -read page may have every statement passed already.
       if (!(readOnly && round === 1 && p.unread === 0)) {
-        const read = await agent(reader(p), { label: `read ${p.place}${tag}`, phase: 'Read', schema: READ })
+        let read = await agent(reader(p), { label: `read ${p.place}${tag}`, phase: 'Read', schema: READ })
         out = { ...out, read }
-        if (!read || read.left > 0 || read.refused) return out
+        if (!read || read.refused) return out
+        if (read.left > 0) {
+          // The reader left a to-do on each statement it did not pass. The
+          // research agent gets one go at them, then the reader reads again.
+          const left = `The reader did not pass ${read.left} statement(s) and left a to-do on each, saying what its stored quote does not back. Do each to-do: bring the quote that backs the sentence, or take out only the part no quote backs. A change that does a to-do names the check "todo" and lists the to-do's id in "resolves".\nIf the command says the page is not claimed by this run, claim it first: ${cmd} loop claim ${p.page} -session ${p.session}`
+          const r = await agent(research(p, { left }), { label: `fix unread ${p.place}${tag}`, phase: 'Research', schema: RESULT })
+          out = await afterResearch(p, { ...out, research: r })
+          if (out.research && out.research.stuck_reason) return out
+          read = await agent(reader(p), { label: `read again ${p.place}${tag}`, phase: 'Read', schema: READ })
+          out = { ...out, read }
+          if (!read || read.left > 0 || read.refused) return out
+        }
       }
       if (!p.section) return out
       const sec = await agent(sectionReader(p), { label: `sections ${p.place}${tag}`, phase: 'Section read', schema: SECTIONS })

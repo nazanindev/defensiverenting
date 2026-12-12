@@ -55,29 +55,42 @@ func decidePass(ctx context.Context, pg *store.PG, args []string) {
 	if err := fs.Parse(args); err != nil {
 		fatal(err)
 	}
-	items := unstamped(ctx, pg)
+	var only []int64
 	if *page != 0 {
-		items = slices.DeleteFunc(items, func(it passItem) bool { return it.PlaybookID != *page })
+		only = []int64{*page}
 	}
+	items := unstamped(ctx, pg, only)
 	emit(items)
 	fmt.Fprintf(os.Stderr, "%d unstamped statements on draft pages with no open queue item. Read each against its sources (triage fetch <url>); write decisions.json as [{playbook_id, key, verdict: pass|leave, source_url, passage, reason}]; then triage decide pass decisions.json [-apply].\n", len(items))
 }
 
 // unstamped lists every statement on a draft page that lacks a valid review
-// stamp and has no open queue item, with its citations.
-func unstamped(ctx context.Context, pg *store.PG) []passItem {
-	pages, err := pg.AuthorListPlaybooks(ctx)
-	if err != nil {
-		fatal(err)
-	}
-	var items []passItem
-	for _, row := range pages {
-		if row.Status != "draft" || row.Language != "en" {
-			continue
-		}
-		pw, err := pg.AuthorGetPlaybook(ctx, row.ID)
+// stamp and has no open queue item, with its citations. With pages named,
+// only those are loaded: a reader of one page does not wait on every draft.
+func unstamped(ctx context.Context, pg *store.PG, only []int64) []passItem {
+	ids := only
+	if len(ids) == 0 {
+		pages, err := pg.AuthorListPlaybooks(ctx)
 		if err != nil {
 			fatal(err)
+		}
+		for _, row := range pages {
+			if row.Status == "draft" && row.Language == "en" {
+				ids = append(ids, row.ID)
+			}
+		}
+	}
+	var items []passItem
+	for _, id := range ids {
+		pw, err := pg.AuthorGetPlaybook(ctx, id)
+		if errors.Is(err, store.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			fatal(err)
+		}
+		if pw.Status != "draft" || pw.Language != "en" {
+			continue
 		}
 		for i, st := range pw.Statements {
 			if st.ReviewedAt != nil || st.Undecided {
@@ -111,8 +124,15 @@ func decidePassFile(ctx context.Context, pg *store.PG, path string, args []strin
 	if err := json.Unmarshal(raw, &decisions); err != nil {
 		fatal(fmt.Errorf("decode %s: %w", path, err))
 	}
+	// Only the pages the file names are loaded.
+	var only []int64
+	for _, d := range decisions {
+		if !slices.Contains(only, d.PlaybookID) {
+			only = append(only, d.PlaybookID)
+		}
+	}
 	byKey := map[string]passItem{}
-	for _, it := range unstamped(ctx, pg) {
+	for _, it := range unstamped(ctx, pg, only) {
 		byKey[fmt.Sprintf("%d/%s", it.PlaybookID, it.Key)] = it
 	}
 	var urls []string
