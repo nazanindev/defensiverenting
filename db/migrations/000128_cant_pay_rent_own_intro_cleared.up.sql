@@ -3,7 +3,7 @@
 -- had a shape and described a page that is changing. They are cleared, kept
 -- here in a table so the step can be undone, and the loop writes new ones
 -- page by page. A page with no lines of its own fails intro-missing.
-CREATE TABLE cant_pay_rent_old_intros AS
+CREATE TABLE IF NOT EXISTS cant_pay_rent_old_intros AS
 SELECT pb.id AS playbook_id, pb.intro_md
 FROM playbooks pb JOIN topics t ON t.id = pb.topic_id
 WHERE t.slug = 'cant-pay-rent' AND pb.language = 'en' AND pb.intro_md <> '';

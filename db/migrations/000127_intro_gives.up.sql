@@ -1,7 +1,7 @@
 -- A page's own intro lines can give the number of days from one of its
 -- statements. The topic names the question (a concept slug). The audit then
 -- holds the intro to that statement: it gives that number and no other.
-ALTER TABLE topics ADD COLUMN intro_gives TEXT NOT NULL DEFAULT '';
+ALTER TABLE topics ADD COLUMN IF NOT EXISTS intro_gives TEXT NOT NULL DEFAULT '';
 
 -- Can't Pay Rent (decided 2026-12-12): where the law makes the landlord
 -- wait before filing an eviction case, the page says how long in its intro.
