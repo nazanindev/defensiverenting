@@ -8,7 +8,7 @@ How the loop works is in `docs/ADRs/ADR-037-page-loop.md`. How an agent runs it 
 
 Who: a person and a session.
 
-A topic cannot run until its shape is filled. `bin/prod triage shape` lists every topic and the parts it is missing. As of 2026-12-11 only Breaking a Lease and Facing Eviction are filled.
+A topic cannot run until its shape is filled. `bin/prod triage shape` lists every topic and the parts it is missing. As of 2026-12-11 Breaking a Lease, Facing Eviction and Landlord Entry are filled.
 
 The shape has four parts:
 
@@ -23,7 +23,8 @@ This is the biggest step. The rest follows the same path each time.
 
 Who: a session.
 
-- Give the section reader this topic's headings and the question each heading asks. They are named in `.claude/workflows/page-loop.js`, and today they are Breaking a Lease's.
+- Give the section reader this topic's headings and the question each heading asks, with one example of a statement that is true and sits under the wrong heading. They are listed by topic in `SECTION_ASKS` in `.claude/workflows/page-loop.js`. A run for a topic with no lines there is refused.
+- A warning that states a consequence needs a government or nonprofit quote from the page's place, or a national one, before a page publishes with it. Find the quotes for the pilot states before the pilot.
 - Set `topics.section_read` for the topic, so no page becomes ready before its sections are read.
 - Deploy before any run. The checks must be the same build on the laptop and on the server.
 

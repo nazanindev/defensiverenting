@@ -184,6 +184,30 @@ const SECTIONS = {
   required: ['passed', 'failed'],
 }
 
+// What each heading of a topic asks. The section reader judges a section
+// against these, so a topic with no lines here is not read.
+const SECTION_ASKS = {
+  'breaking-lease': [
+    "A section fails when its statements are true but about something else. Example: under \"When you can leave early\", a statement about what the landlord may take from the deposit, or about the landlord's duty to make repairs, does not say when a renter may leave.",
+    "\"If you leave without a legal reason\" answers: what happens to me if I just leave?",
+    "\"When you can leave early\" answers: in what cases may I leave, and do I owe anything?",
+    "\"How to leave\" answers: what steps do I take? It passes when it gives the steps the page has.",
+    "\"After you move out\" answers: what happens to my deposit and to money the landlord says I owe?",
+    "\"Special protections\" answers: who gets a special right to leave, and what must they do?",
+  ],
+  'landlord-entry': [
+    "A section fails when its statements are true but about something else. Example: under \"Your locks\", a statement that says a landlord may not lock a renter out does not say whether the renter can change the locks.",
+    "\"When your landlord can come in\" answers: how much notice do I get, for what reasons may my landlord come in, and what about an emergency?",
+    "\"Can you say no\" answers: can I refuse an entry, and what can happen to me if I do?",
+    "\"If your landlord comes in without notice\" answers: what can I do after an entry that broke the rules?",
+    "\"Your locks\" answers: can I change my locks, and what must I do if I change them?",
+  ],
+}
+const sectionAsks = (SECTION_ASKS[topic] || []).join('\n')
+if (pages.some((p) => p.section) && !sectionAsks) {
+  throw new Error(`no section questions for ${topic}: add its headings to SECTION_ASKS before a run`)
+}
+
 const sectionReader = (p) => `You are the section reader for one page of the page loop. You did not write it. You change nothing.
 
 Topic: ${topic}. Place: ${p.place}. Page id: ${p.page}.
@@ -195,12 +219,7 @@ Its "sections" lists each section's heading, the questions the topic puts under 
 Another reader has already checked every statement against its source. Do not check sources. Read each section the way a renter would who came with the question in its heading, and give one verdict for it.
 
 A section passes when a renter who reads it learns the answer to its heading and to the questions listed under it. The answer comes first in the section. An answer can be yes, no, when, how, or that the law does not say: a "No law found." note under the section's first statement is an answer.
-A section fails when its statements are true but about something else. Example: under "When you can leave early", a statement about what the landlord may take from the deposit, or about the landlord's duty to make repairs, does not say when a renter may leave.
-"If you leave without a legal reason" answers: what happens to me if I just leave?
-"When you can leave early" answers: in what cases may I leave, and do I owe anything?
-"How to leave" answers: what steps do I take? It passes when it gives the steps the page has.
-"After you move out" answers: what happens to my deposit and to money the landlord says I owe?
-"Special protections" answers: who gets a special right to leave, and what must they do?
+${sectionAsks}
 A section with one statement can pass. Do not fail a section for style, length, or for leaving out detail the heading does not ask for. If a renter would learn the answer, pass it.
 
 When a section fails, say in one or two short sentences what a renter does not learn. If a statement belongs under another heading, say which statement (by its position) and which heading. List the keys of the statements the failure is about in "keys"; leave "keys" out when it is about the whole section.

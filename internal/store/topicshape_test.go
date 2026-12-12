@@ -77,9 +77,9 @@ func TestTopicShapes(t *testing.T) {
 		t.Error("breaking a lease has no intro rule")
 	}
 
-	other, err := pg.TopicShapes(ctx, "landlord-entry")
+	other, err := pg.TopicShapes(ctx, "rent-increase")
 	if err != nil || len(other) != 1 {
-		t.Fatalf("landlord-entry: %v", err)
+		t.Fatalf("rent-increase: %v", err)
 	}
 	if n := len(other[0].Missing()); n != 4 {
 		t.Errorf("an unfilled topic is missing %d parts, want 4", n)
@@ -143,7 +143,7 @@ func TestTopicTableAndSituations(t *testing.T) {
 	if err != nil || len(bl.Questions) != 1 {
 		t.Errorf("breaking-lease table: %v, %d columns, want 1", err, len(bl.Questions))
 	}
-	if _, err := pg.TopicTable(ctx, "landlord-entry"); err == nil {
+	if _, err := pg.TopicTable(ctx, "rent-increase"); err == nil {
 		t.Error("want an error for a topic with no shape")
 	}
 

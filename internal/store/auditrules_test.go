@@ -674,3 +674,81 @@ func TestPageAuditLeaveWarningSitsInTheLeaveSection(t *testing.T) {
 		t.Fatalf("warning under the statement that says the lease ends: %q", d)
 	}
 }
+
+// Landlord entry: the statement on saying no and the one on locks each
+// carry their eviction warning, whatever their words. The warning gives
+// the section its step. Where the page says no law was found on locks, the
+// lock warning sits at the top beside that note.
+func TestPageAuditEntryWarnings(t *testing.T) {
+	shape := &TopicShape{
+		Advice: []ShapeAdvice{
+			{Slug: "refuse-entry-risk", Kind: "page_note", Use: "where_it_fits"},
+			{Slug: "change-locks-risk", Kind: "page_note", Use: "where_it_fits"},
+			{Slug: "no-law-locks", Kind: "page_note", Use: "where_it_fits"},
+		},
+		Questions: []ShapeQuestion{
+			{Slug: "refuse-entry", Stage: "Can you say no"},
+			{Slug: "lock-change-rules", Stage: "Your locks"},
+		},
+	}
+	shape.Size.MaxStatements, shape.Size.MaxWords, shape.Size.MaxStatementWords, shape.Size.MaxExtras = 12, 650, 75, 3
+	statute := []QualityCitation{{SourceKind: "statute", Quote: "q", Locator: "l", URL: "https://example.gov/a"}}
+	in := AuditInput{
+		Language: "en", PageKind: "situation", Shape: shape,
+		Stages: []string{"Can you say no", "Your locks"},
+		Statements: []AuditStatement{
+			// Worded as a bar, not a right: the warning is still asked for.
+			{Key: "a", Concept: "refuse-entry", Stage: "Can you say no", Citations: statute,
+				Body: "A renter must not refuse an entry the law allows without a good reason."},
+			{Key: "b", Concept: "lock-change-rules", Stage: "Your locks", Citations: statute,
+				Body: "A renter must give the landlord a key to any new lock."},
+		},
+	}
+	find := func(in AuditInput, code string) []AuditFinding {
+		var out []AuditFinding
+		for _, f := range PageAuditChecks(in) {
+			if f.Code == code && !f.Hint {
+				out = append(out, f)
+			}
+		}
+		return out
+	}
+	if got := find(in, "tip-missing"); len(got) != 2 || got[0].Stmt != 1 || got[1].Stmt != 2 {
+		t.Fatalf("no warnings on the page: tip-missing = %+v, want one on each statement", got)
+	}
+	if got := find(in, "section-no-step"); len(got) != 2 {
+		t.Errorf("no warnings on the page: section-no-step = %d, want 2", len(got))
+	}
+	in.Notes = []AuditNote{
+		{Slug: "refuse-entry-risk", Kind: "page_note", StatementKey: "a"},
+		{Slug: "change-locks-risk", Kind: "page_note", StatementKey: "b"},
+	}
+	for _, code := range []string{"tip-missing", "tip-misplaced", "note-orphan", "note-misplaced", "section-no-step"} {
+		if got := find(in, code); len(got) != 0 {
+			t.Errorf("both warnings in place: %s = %+v, want none", code, got)
+		}
+	}
+	// The lock warning under the wrong statement.
+	in.Notes[1].StatementKey = "a"
+	if got := find(in, "tip-misplaced"); len(got) != 1 {
+		t.Errorf("lock warning under the statement on saying no: tip-misplaced = %+v, want 1", got)
+	}
+	// No law found on locks: the note and the warning both sit at the top.
+	nolaw := in
+	nolaw.Statements = in.Statements[:1]
+	nolaw.NoLaw = map[string]bool{"lock-change-rules": true}
+	nolaw.Notes = []AuditNote{
+		{Slug: "refuse-entry-risk", Kind: "page_note", StatementKey: "a"},
+		{Slug: "no-law-locks", Kind: "page_note"},
+	}
+	got := find(nolaw, "tip-missing")
+	if len(got) != 1 || got[0].Stmt != 0 || !strings.Contains(got[0].Detail, "change-locks-risk") {
+		t.Fatalf("no law on locks, no warning: tip-missing = %+v, want the lock warning at the top", got)
+	}
+	nolaw.Notes = append(nolaw.Notes, AuditNote{Slug: "change-locks-risk", Kind: "page_note"})
+	for _, code := range []string{"tip-missing", "tip-misplaced", "note-orphan", "note-misplaced"} {
+		if got := find(nolaw, code); len(got) != 0 {
+			t.Errorf("no law on locks, note and warning at the top: %s = %+v, want none", code, got)
+		}
+	}
+}

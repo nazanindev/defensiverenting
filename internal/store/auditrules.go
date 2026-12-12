@@ -719,6 +719,12 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 				if i >= 0 {
 					add(AuditWarnings, "tip-missing", i+1, false,
 						fmt.Sprintf("statement %d names %s and the page does not carry %q: attach it under statement %d", i+1, tipRules[a.Slug].what, a.Slug, i+1))
+				} else if c := noLawSaid(in, tipRules[a.Slug].concepts); c != "" && tipRules[a.Slug].says == nil {
+					// The page says no law was found on the question. The
+					// risk of the step is the same, so the warning sits
+					// beside that note, at the top.
+					add(AuditWarnings, "tip-missing", 0, false,
+						fmt.Sprintf("the page says no law was found on %s and does not carry %q: attach it at the top of the page (a tip move with no key)", c, a.Slug))
 				}
 			case a.Use == "never" && onPage[a.Slug]:
 				add(AuditWarnings, "advice-not-used", 0, false,
@@ -907,7 +913,7 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 		// the renter with nothing to act on.
 		tipped := map[string]bool{}
 		for _, n := range in.Notes {
-			if n.Kind == "tip" && n.StatementKey != "" {
+			if (n.Kind == "tip" || tipRules[n.Slug].step) && n.StatementKey != "" {
 				tipped[n.StatementKey] = true
 			}
 		}
@@ -1167,6 +1173,19 @@ var stepFromLaw = map[string]bool{"constructive-eviction": true}
 var noLawNotes = map[string]string{
 	"constructive-eviction": "no-law-unsafe-home",
 	"duty-to-mitigate":      "no-law-new-renter",
+	"entry-notice-period":   "no-law-entry-notice",
+	"lock-change-rules":     "no-law-locks",
+}
+
+// noLawSaid returns the first of the concepts the place has a "no law
+// found" record for and the site has a note for, or "".
+func noLawSaid(in AuditInput, concepts []string) string {
+	for _, c := range concepts {
+		if in.NoLaw[c] && noLawNotes[c] != "" {
+			return c
+		}
+	}
+	return ""
 }
 
 // firstWithConcept is the position of the first statement tagged with one
@@ -1187,6 +1206,10 @@ type tipRule struct {
 	// and matches. Where no such statement is on the page, the entry is
 	// not needed and has nowhere to sit.
 	says *regexp.Regexp
+	// step: the entry tells the renter what to do, so the statement it
+	// sits under gives its section a step (a page note is otherwise not
+	// counted as one).
+	step bool
 	what string
 }
 
@@ -1210,6 +1233,31 @@ func (r tipRule) homeFor(ss []AuditStatement) []int {
 }
 
 var tipRules = map[string]tipRule{
+	// Landlord entry (decided 2026-12-11). Saying no to an entry and
+	// changing the locks can each break the lease, so the statement that
+	// answers either question carries the eviction warning, whatever its
+	// words say. The rule goes by the question and not by the wording: a
+	// rule that looks for exact words misses the next wording.
+	"refuse-entry-risk": {
+		concepts: []string{"refuse-entry"},
+		needed:   true,
+		step:     true,
+		what:     "saying no to an entry",
+	},
+	"change-locks-risk": {
+		concepts: []string{"lock-change-rules"},
+		needed:   true,
+		step:     true,
+		what:     "changing the locks",
+	},
+	"entry-log": {
+		concepts: []string{"entry-penalties", "records-and-evidence", "landlord-harassment"},
+		what:     "what to do after an entry that broke the rules",
+	},
+	"lease-entry-rules": {
+		concepts: []string{"entry-notice-period", "entry-allowed-reasons"},
+		what:     "notice or the reasons a landlord may come in",
+	},
 	"sue-in-small-claims": {
 		concepts: []string{"deduction-itemization"},
 		needed:   true,
