@@ -208,6 +208,13 @@ const SECTION_ASKS = {
     "\"Ask in writing\" answers: how do I ask for the repair, and how long does my landlord get to fix it?",
     "\"If it is still not fixed\" answers: what can I do next, can I hold back rent, and can I pay for the repair and take it off the rent? An inspection, a lawsuit, protection from retaliation and moving out belong here too. It passes when it answers the two rent questions, with the law or with a \"No law found.\" note, and gives the other options the page has.",
   ],
+  'cant-pay-rent': [
+    "A section fails when its statements are true but about something else. Example: under \"What the law says\", a statement that says a landlord may not lock a renter out does not say when rent is late, what a late fee may be, or what paying part of the rent does.",
+    "\"What the law says\" answers: when does my rent count as late, how much can the late fee be, and what happens if I pay part?",
+    "\"Talk to your landlord\" answers: what do I say to my landlord, and what do I ask for? It passes when it gives the steps the page has.",
+    "\"Get help paying rent\" answers: where can I get help paying rent today?",
+    "\"If you still cannot pay\" answers: how much notice must my landlord give before going to court? It passes when it gives that and says where the court steps are. It does not have to cover the court case.",
+  ],
 }
 const sectionAsks = (SECTION_ASKS[topic] || []).join('\n')
 if (pages.some((p) => p.section) && !sectionAsks) {

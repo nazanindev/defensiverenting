@@ -1177,6 +1177,9 @@ var noLawNotes = map[string]string{
 	"lock-change-rules":     "no-law-locks",
 	"rent-withholding":      "no-law-withhold-rent",
 	"repair-and-deduct":     "no-law-repair-deduct",
+	"grace-period":          "no-law-grace-period",
+	"late-fees":             "no-law-late-fees",
+	"partial-payments":      "no-law-part-rent",
 }
 
 // LongListConcept is the question whose answer is a list: what a landlord
