@@ -395,9 +395,9 @@ h1 {
 /* A note's tone (2026-12-11). Red is kept for the few steps that can cost a
    renter their home. Grey is for a note that says how solid an answer is,
    which is not a warning. Each also has its own icon. */
-.note-severe { background: var(--red-bg); color: var(--red-ink); }
+.page-notes.note-severe, .statement-note.note-severe { background: var(--red-bg); color: var(--red-ink); }
 .note-severe .page-notes-icon { color: var(--red-line); }
-.note-info { background: var(--grey-bg); color: var(--grey-ink); }
+.page-notes.note-info, .statement-note.note-info { background: var(--grey-bg); color: var(--grey-ink); }
 .note-info .page-notes-icon { color: var(--grey-line); }
 /* Boxes of different tones at the top of a page sit close together. */
 .page-notes + .page-notes { margin-top: -8px; }
