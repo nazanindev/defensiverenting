@@ -1122,12 +1122,14 @@ func (pg *PG) PageWork(ctx context.Context, playbookID int64) (PageWorkState, er
 // PageLoopAudit is one page as the loop sees it before a change: every
 // finding, and which statements a statement move may touch.
 type PageLoopAudit struct {
-	Status   string
-	Topic    string
-	Findings []AuditFinding
-	Gaps     []AuditConcept
-	Unlocked map[string]bool
-	Keys     []string
+	// IntroRule is what the topic asks of a page's own intro lines.
+	IntroRule string
+	Status    string
+	Topic     string
+	Findings  []AuditFinding
+	Gaps      []AuditConcept
+	Unlocked  map[string]bool
+	Keys      []string
 }
 
 // AuditPage judges one page and says which of its statements are unlocked.
@@ -1143,6 +1145,9 @@ func (pg *PG) AuditPage(ctx context.Context, playbookID int64) (PageLoopAudit, e
 	out := PageLoopAudit{Status: pa.Status, Topic: pa.Topic, Findings: pa.Findings, Gaps: pa.Input.Gaps(), Unlocked: unlockedKeys(pa, todos)}
 	for _, s := range pa.Input.Statements {
 		out.Keys = append(out.Keys, s.Key)
+	}
+	if sh := pa.Input.Shape; sh != nil {
+		out.IntroRule = sh.Scope.IntroOpens
 	}
 	return out, nil
 }

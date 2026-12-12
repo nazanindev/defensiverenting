@@ -1624,3 +1624,45 @@ func TestPageLoop_aPersonSettlesASearchInDoubt(t *testing.T) {
 		t.Fatalf("why=%q; the person's decision confirms the finding", res.Why)
 	}
 }
+
+// An intro move changes the page's own intro lines, and only to fix a
+// check on them.
+func TestPageLoop_anIntroMoveFixesTheIntro(t *testing.T) {
+	pg, page, keys, _ := loopPage(t)
+	ctx := context.Background()
+	if _, err := pg.Pool().Exec(ctx, `
+		UPDATE topics SET intro_gives = 'late-rent-notice' WHERE id = (SELECT topic_id FROM playbooks WHERE id = $1)`, page); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pg.Pool().Exec(ctx, `UPDATE playbooks SET intro_md = 'This page covers the deposit and lockouts.' WHERE id = $1`, page); err != nil {
+		t.Fatal(err)
+	}
+	intro := func(check, body string) store.Change {
+		return store.Change{PlaybookID: page, Check: check, By: store.ActorPageLoop, Session: "test-run", Role: store.RoleFixer,
+			Moves: []store.Move{{Kind: store.MoveIntro, Statement: store.IngestStatementParams{BodyMD: body}}}}
+	}
+	res, err := pg.ApplyChange(ctx, intro("voice", "This page covers the deposit."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Kept || !strings.Contains(res.Why, "intro move fixes a check on the intro") {
+		t.Fatalf("kept=%v why=%q; an intro move names a check on the intro", res.Kept, res.Why)
+	}
+	res, err = pg.ApplyChange(ctx, intro("intro-off-page", "This page covers the deposit."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Kept {
+		t.Fatalf("kept=%v why=%q; the intro no longer names lockouts", res.Kept, res.Why)
+	}
+	var got string
+	if err := pg.Pool().QueryRow(ctx, `SELECT intro_md FROM playbooks WHERE id = $1`, page).Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	if got != "This page covers the deposit." {
+		t.Fatalf("intro = %q", got)
+	}
+	if now := statementKeys(t, pg, page); !slices.Equal(now, keys) {
+		t.Fatalf("an intro move changed the statements: %v, want %v", now, keys)
+	}
+}

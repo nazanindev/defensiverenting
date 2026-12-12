@@ -273,18 +273,26 @@ type loopFinding struct {
 }
 
 type loopPageOut struct {
-	PageID      int64                `json:"page_id"`
-	Status      string               `json:"status"`
-	Topic       string               `json:"topic"`
-	Place       string               `json:"place"`
-	Title       string               `json:"title"`
-	LiveID      int64                `json:"live_id,omitempty"`
-	ClaimedBy   string               `json:"claimed_by,omitempty"`
-	StuckReason string               `json:"stuck_reason,omitempty"`
-	PageFails   []loopFinding        `json:"page_fails,omitempty"`
-	Gaps        []store.AuditConcept `json:"gaps,omitempty"`
-	PageTodos   []pageFlagOut        `json:"page_todos,omitempty"`
-	PageNotes   []string             `json:"page_notes,omitempty"`
+	PageID int64  `json:"page_id"`
+	Status string `json:"status"`
+	Topic  string `json:"topic"`
+	Place  string `json:"place"`
+	Title  string `json:"title"`
+	// IntroTopicOpens and IntroTopicCloses are the lines the topic says on
+	// every page, before and after the page's own. Intro is the page's
+	// own lines, the only ones an intro move changes. IntroRule is what
+	// the topic asks of them.
+	IntroTopicOpens  string               `json:"intro_topic_opens,omitempty"`
+	Intro            string               `json:"intro"`
+	IntroTopicCloses string               `json:"intro_topic_closes,omitempty"`
+	IntroRule        string               `json:"intro_rule,omitempty"`
+	LiveID           int64                `json:"live_id,omitempty"`
+	ClaimedBy        string               `json:"claimed_by,omitempty"`
+	StuckReason      string               `json:"stuck_reason,omitempty"`
+	PageFails        []loopFinding        `json:"page_fails,omitempty"`
+	Gaps             []store.AuditConcept `json:"gaps,omitempty"`
+	PageTodos        []pageFlagOut        `json:"page_todos,omitempty"`
+	PageNotes        []string             `json:"page_notes,omitempty"`
 	// NoLawWaiting is the questions a research agent found no law for, each
 	// waiting for a second search.
 	NoLawWaiting []string `json:"nolaw_waiting,omitempty"`
@@ -320,7 +328,9 @@ func loopPage(ctx context.Context, pg *store.PG, args []string) {
 		fatal(err)
 	}
 	out := loopPageOut{PageID: id, Status: pw.Status, Topic: pw.Topic.Slug, Place: pw.Jurisdiction.Slug, Title: pw.Title,
-		ClaimedBy: work.ClaimedBy, StuckReason: work.StuckReason, Gaps: audit.Gaps}
+		ClaimedBy: work.ClaimedBy, StuckReason: work.StuckReason, Gaps: audit.Gaps,
+		IntroTopicOpens: pw.Topic.IntroBefore, Intro: pw.IntroMD, IntroTopicCloses: pw.Topic.IntroAfter}
+	out.IntroRule = audit.IntroRule
 	byKey := map[string][]loopFinding{}
 	for _, f := range audit.Findings {
 		if f.Key == "" {
@@ -635,6 +645,12 @@ func loopChange(ctx context.Context, pg *store.PG, args []string) {
 		var bad error
 		for i, mf := range cf.Moves {
 			m := store.Move{Kind: mf.Kind, Key: mf.Key, MergeKey: mf.MergeKey, After: mf.After, Order: mf.Order, Advice: mf.Advice}
+			if mf.Kind == store.MoveIntro {
+				// The page's own intro lines carry no citation.
+				m.Statement.BodyMD = mf.Body
+				c.Moves = append(c.Moves, m)
+				continue
+			}
 			ps := store.ProposedStatement{BodyMD: mf.Body, Concept: mf.Concept, Stage: mf.Stage, Citations: mf.Citations}
 			if mf.Statement != nil {
 				ps = *mf.Statement

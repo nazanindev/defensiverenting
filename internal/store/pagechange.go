@@ -36,6 +36,7 @@ const (
 	MoveOrder  = "order"  // the page's statements in a new order
 	MoveTip    = "tip"    // a registry entry attached under a statement
 	MoveUntip  = "untip"  // a registry entry detached
+	MoveIntro  = "intro"  // the page's own intro lines; the topic's lines around them stay
 )
 
 // KeyAdded is the key a tip move gives to put its entry under the
@@ -357,6 +358,18 @@ func (pg *PG) ApplyChange(ctx context.Context, c Change) (ChangeResult, error) {
 				tips = append(tips, AdviceRef{PlaybookID: c.PlaybookID, Slug: strings.TrimSpace(m.Advice), StatementKey: m.Key})
 			case MoveUntip:
 				untips = append(untips, AdviceRef{PlaybookID: c.PlaybookID, Slug: strings.TrimSpace(m.Advice), StatementKey: m.Key})
+			case MoveIntro:
+				// The page's own lines change only to fix a check on them,
+				// or to do a to-do. The lines the topic says on every page
+				// are not the loop's to change.
+				if c.Check != CheckTodo && !strings.HasPrefix(c.Check, "intro-") {
+					return discardf("move %d: an intro move fixes a check on the intro (intro-days, intro-off-page, intro-long) or does a to-do", n+1)
+				}
+				body := strings.TrimSpace(m.Statement.BodyMD)
+				if body == "" {
+					return discardf("move %d: an intro move carries the page's own intro lines in \"body\"", n+1)
+				}
+				params.IntroMD = body
 			default:
 				return fmt.Errorf("move %d: %q is not a kind of move", n+1, m.Kind)
 			}

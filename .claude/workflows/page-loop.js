@@ -77,13 +77,14 @@ ${common(p)}
 Your token: ${p.fixer}
 Try changes: ${cmd} loop change <file.json> -token ${p.fixer}   (add -apply once the dry run keeps them)
 
-Your moves: words, label, quote, remove, merge, order, tip, untip. You work with the sources the page already has. You do not add a statement, change a source, or record the page as stuck; the command refuses those.
+Your moves: words, label, quote, remove, merge, order, tip, untip, intro. You work with the sources the page already has. You do not add a statement, change a source, or record the page as stuck; the command refuses those.
 
 What a tip, a warning or a page note says is said by attaching the registry entry, never by writing its words into a statement. To fix warning-in-statement or advice-in-statement, take out only the sentence the entry says with a words move, and attach the entry with a tip move in the same change if the page does not carry it. Keep the fact the warning is about. The command accepts one result only and shows it when it refuses.
 When a change does what an open to-do on the statement asks, list the to-do's id in "resolves" in that same change.
 A finding marked "hint" is for a person to read. Do not try to fix it; the command refuses a change aimed at one.
 A quote fix must keep the words the sentence uses: the command refuses a quote cut down so far that it no longer has them. To leave out a clause in the middle of a quote (a day count the page never states, for example), cite the same source twice with one piece each.
 
+The intro: the page shows "intro", the page's own intro lines, between "intro_topic_opens" and "intro_topic_closes", which the topic says on every page and you never change or repeat. When a check on the intro fails (intro-days, intro-off-page, intro-long, listed in "page_fails"), fix it last, once the statements are settled, with one move {"kind": "intro", "body": "..."} in a change that names that check. Follow "intro_rule". Give a number of days only as the statement the check names gives it, and name only what the page's statements cover. One or two short sentences.
 A statement is removed only to bring the page under a cap, one statement per change. A statement that fails a check is fixed, never removed to clear the check. When you cut, cut what a renter can least act on, and keep a statement that cites the law over one that cites guidance. If the statement you cut carries a tip, move the tip in the same change (untip, then tip under another statement that fits it).
 
 Work until nothing fails, or until what is left needs a new source or was refused. Read the page again after every applied file.

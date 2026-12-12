@@ -14,6 +14,25 @@ import (
 // fillAuditInputs loads the statements, citations and notes of the pages in
 // ids into inputs, which must already hold an entry for each id.
 func fillAuditInputs(ctx context.Context, q rowQuerier, inputs map[int64]*AuditInput, ids []int64) error {
+	irows, err := q.Query(ctx, `SELECT id, intro_md FROM playbooks WHERE id = ANY($1)`, ids)
+	if err != nil {
+		return err
+	}
+	for irows.Next() {
+		var pid int64
+		var intro string
+		if err := irows.Scan(&pid, &intro); err != nil {
+			irows.Close()
+			return err
+		}
+		if in := inputs[pid]; in != nil {
+			in.Intro = intro
+		}
+	}
+	irows.Close()
+	if err := irows.Err(); err != nil {
+		return err
+	}
 	srows, err := q.Query(ctx, `
 		SELECT ps.playbook_id, ps.position, s.key::text, s.body_md, ps.stage, COALESCE(co.slug, ''),
 		       COALESCE(src.kind, ''), COALESCE(src.url, ''), COALESCE(c.locator, ''),

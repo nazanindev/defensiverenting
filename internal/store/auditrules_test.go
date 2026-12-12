@@ -771,3 +771,41 @@ func TestRunsLong(t *testing.T) {
 		}
 	}
 }
+
+// A page's own intro lines give the days its notice statement gives, no
+// other number of days, and name nothing the page no longer covers.
+func TestIntroFindings(t *testing.T) {
+	sh := &TopicShape{Scope: ShapeScope{IntroGives: "late-rent-notice"}}
+	notice := AuditStatement{Key: "a", Concept: "late-rent-notice", Body: "Your landlord must give you a 3-day notice before filing an eviction case."}
+	fee := AuditStatement{Key: "b", Concept: "late-fees", Body: "Your landlord cannot charge a late fee until your rent is 5 days late."}
+	codes := func(intro string, ss ...AuditStatement) []string {
+		var out []string
+		for _, f := range introFindings(AuditInput{Language: "en", Intro: intro, Statements: ss, Shape: sh}) {
+			out = append(out, f[0])
+		}
+		return out
+	}
+	for _, c := range []struct {
+		name  string
+		intro string
+		ss    []AuditStatement
+		want  []string
+	}{
+		{"gives the days", "Your landlord must wait 3 days before filing an eviction case. This page covers late fees.", []AuditStatement{notice, fee}, nil},
+		{"leaves the days out", "This page covers late fees.", []AuditStatement{notice, fee}, []string{"intro-days"}},
+		{"another number", "Your landlord must wait 5 days before filing an eviction case.", []AuditStatement{notice, fee}, []string{"intro-days"}},
+		{"a number with no notice statement", "Your landlord must wait 3 days before filing.", []AuditStatement{fee}, []string{"intro-days"}},
+		{"no number, no notice statement", "This page covers late fees.", []AuditStatement{fee}, nil},
+		{"names what left the page", "This page covers late fees and lockouts.", []AuditStatement{fee}, []string{"intro-off-page"}},
+		{"names what the page covers", "This page covers late fees and lockouts.", []AuditStatement{fee, {Key: "c", Body: "Your landlord cannot lock you out."}}, nil},
+		{"too long", strings.Repeat("word ", 61), []AuditStatement{fee}, []string{"intro-long"}},
+	} {
+		if got := codes(c.intro, c.ss...); !slices.Equal(got, c.want) {
+			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
+		}
+	}
+	// A topic that names no question has no intro checks.
+	if got := introFindings(AuditInput{Language: "en", Intro: "It covers lockouts for 9 days.", Shape: &TopicShape{}}); got != nil {
+		t.Errorf("a topic with no intro rule: got %v", got)
+	}
+}

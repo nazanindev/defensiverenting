@@ -26,11 +26,14 @@ type TopicShape struct {
 // ShapeScope is part 1: title and scope.
 type ShapeScope struct {
 	// TitlePattern holds {Place} where the place goes.
-	TitlePattern string   `json:"title_pattern"`
-	Reader       string   `json:"reader"`
-	IntroOpens   string   `json:"intro_opens,omitempty"`
-	Covers       string   `json:"covers"`
-	NotHere      []string `json:"not_here"`
+	TitlePattern string `json:"title_pattern"`
+	Reader       string `json:"reader"`
+	IntroOpens   string `json:"intro_opens,omitempty"`
+	// IntroGives is the question whose number of days the page's own
+	// intro lines give: a concept slug, or "".
+	IntroGives string   `json:"intro_gives,omitempty"`
+	Covers     string   `json:"covers"`
+	NotHere    []string `json:"not_here"`
 }
 
 // ShapeAdvice is one row of part 2: a tip or warning note the topic uses.
@@ -112,7 +115,7 @@ func (s TopicShape) Missing() []string {
 func (pg *PG) TopicShapes(ctx context.Context, slug string) ([]TopicShape, error) {
 	rows, err := pg.pool.Query(ctx, `
 		SELECT t.id, t.slug, t.name, t.stages,
-		       t.title_pattern, t.reader, t.intro_opens, t.covers, t.not_here,
+		       t.title_pattern, t.reader, t.intro_opens, t.intro_gives, t.covers, t.not_here,
 		       t.max_statements, t.max_words, t.max_statement_words, t.max_extras, t.city_more,
 		       t.order_rules, t.example_statement
 		FROM topics t
@@ -127,7 +130,7 @@ func (pg *PG) TopicShapes(ctx context.Context, slug string) ([]TopicShape, error
 		var id int64
 		var s TopicShape
 		if err := rows.Scan(&id, &s.Slug, &s.Name, &s.Stages,
-			&s.Scope.TitlePattern, &s.Scope.Reader, &s.Scope.IntroOpens, &s.Scope.Covers, &s.Scope.NotHere,
+			&s.Scope.TitlePattern, &s.Scope.Reader, &s.Scope.IntroOpens, &s.Scope.IntroGives, &s.Scope.Covers, &s.Scope.NotHere,
 			&s.Size.MaxStatements, &s.Size.MaxWords, &s.Size.MaxStatementWords, &s.Size.MaxExtras, &s.Size.CityMore,
 			&s.Size.OrderRules, &s.Size.Example); err != nil {
 			rows.Close()

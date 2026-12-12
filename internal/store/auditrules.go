@@ -65,11 +65,14 @@ type AuditNote struct {
 
 // AuditInput is one page as the audit sees it.
 type AuditInput struct {
-	Language   string
-	PageKind   string
-	Place      string // the place's name, "" for the country
-	City       bool   // a city page: the shape may allow it more statements
-	Title      string
+	Language string
+	PageKind string
+	Place    string // the place's name, "" for the country
+	City     bool   // a city page: the shape may allow it more statements
+	Title    string
+	// Intro is the page's own intro lines, without the lines its topic
+	// says on every page.
+	Intro      string
 	Stages     []string // the topic's stage list, in order
 	Plain      bool
 	Statements []AuditStatement
@@ -103,6 +106,9 @@ const (
 var shapePartOf = map[string]string{
 	"title-pattern":        PartScope,
 	"title-not-question":   PartScope,
+	"intro-days":           PartScope,
+	"intro-off-page":       PartScope,
+	"intro-long":           PartScope,
 	"tip-missing":          PartTips,
 	"tip-misplaced":        PartTips,
 	"advice-not-used":      PartTips,
@@ -805,6 +811,9 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 				add(AuditShape, "title-pattern", 0, false, fmt.Sprintf("the title is %q; the topic's title is %q", in.Title, want))
 			}
 		}
+		for _, d := range introFindings(in) {
+			add(AuditShape, d[0], 0, false, d[1])
+		}
 		// Caps. A statement on a never-cut extra (a defense with its
 		// exceptions) may run long: that is a hint, read against the
 		// topic's order rules.
@@ -1326,4 +1335,86 @@ var tipRules = map[string]tipRule{
 		not:   regexp.MustCompile(`(?i)\b(file|filed|filing)\b[^.]*\b(court|answer|objection)`),
 		what:  "writing or complaining to the landlord",
 	},
+}
+
+// MaxIntroWords is how long a page's own intro lines may run. The topic's
+// lines before and after them are not counted.
+const MaxIntroWords = 60
+
+var introDayRe = regexp.MustCompile(`(?i)\b(\d+)(?:[ -](?:full|business|calendar|working|court))?[ -]days?\b`)
+
+// introLeft is what a page's own intro lines may name only while a
+// statement on the page still covers it. Pages lose statements that belong
+// to another topic, and the intro went on promising them.
+var introLeft = []struct {
+	what string
+	re   *regexp.Regexp
+}{
+	{"lockouts", regexp.MustCompile(`(?i)\block(ed|s|ing)? (you )?out\b|\blockouts?\b|\bchang(e|es|ing) (the|your) locks\b`)},
+	{"utility shutoffs", regexp.MustCompile(`(?i)\bshut(s|ting)? ?offs?\b|\butilit(y|ies)\b`)},
+	{"court steps", regexp.MustCompile(`(?i)\bcourt papers\b|\bhearings?\b|\bjudgments?\b`)},
+	{"the deposit", regexp.MustCompile(`(?i)\bdeposits?\b`)},
+}
+
+// introFindings checks a page's own intro lines on a topic whose shape says
+// what they give (ADR-036 D4, part 1). Each finding is a code and a detail.
+//
+// The lines give the number of days in the statement that answers the
+// topic's named question, and no other number of days: the intro and the
+// statement cannot disagree. They name nothing the page no longer covers.
+func introFindings(in AuditInput) [][2]string {
+	sh := in.Shape
+	if sh == nil || sh.Scope.IntroGives == "" || in.Language != "en" {
+		return nil
+	}
+	var out [][2]string
+	intro := strings.TrimSpace(in.Intro)
+	days := func(text string) []string {
+		var ns []string
+		for _, m := range introDayRe.FindAllStringSubmatch(text, -1) {
+			if !slices.Contains(ns, m[1]) {
+				ns = append(ns, m[1])
+			}
+		}
+		return ns
+	}
+	said := days(intro)
+	var want []string
+	i := firstWithConcept(in.Statements, []string{sh.Scope.IntroGives})
+	if i >= 0 {
+		want = days(in.Statements[i].Body)
+	}
+	switch {
+	case i >= 0 && len(want) > 0 && len(said) == 0:
+		out = append(out, [2]string{"intro-days", fmt.Sprintf("the intro does not say how many days statement %d gives (%s days): say it in the page's own intro lines, with an intro move", i+1, strings.Join(want, ", "))})
+	default:
+		for _, n := range said {
+			if !slices.Contains(want, n) {
+				where := "no statement on the page answers that question"
+				if i >= 0 {
+					where = fmt.Sprintf("statement %d, which answers that question, does not give that number", i+1)
+				}
+				out = append(out, [2]string{"intro-days", fmt.Sprintf("the intro says %s days and %s: the intro gives only the days that statement gives", n, where)})
+			}
+		}
+	}
+	for _, l := range introLeft {
+		if !l.re.MatchString(intro) {
+			continue
+		}
+		on := false
+		for _, s := range in.Statements {
+			if l.re.MatchString(s.Body) {
+				on = true
+				break
+			}
+		}
+		if !on {
+			out = append(out, [2]string{"intro-off-page", fmt.Sprintf("the intro names %s and no statement on the page covers that: the intro says only what the page covers", l.what)})
+		}
+	}
+	if n := len(strings.Fields(intro)); n > MaxIntroWords {
+		out = append(out, [2]string{"intro-long", fmt.Sprintf("the page's own intro lines run %d words; they may run %d", n, MaxIntroWords)})
+	}
+	return out
 }
