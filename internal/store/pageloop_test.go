@@ -1666,3 +1666,32 @@ func TestPageLoop_anIntroMoveFixesTheIntro(t *testing.T) {
 		t.Fatalf("an intro move changed the statements: %v, want %v", now, keys)
 	}
 }
+
+// A change that does a to-do may remove the statement the to-do sits on.
+// The to-do it names is done by the change, not superseded with the
+// statement. (The query once could not take the list of to-do ids.)
+func TestPageLoop_toDoRemovesItsStatement(t *testing.T) {
+	pg, page, keys, _ := loopPage(t)
+	ctx := context.Background()
+	if _, err := pg.FileReviewerNote(ctx, page, keys[1], "Repeats the tip under it.", store.ActorReviewAgent); err != nil {
+		t.Fatal(err)
+	}
+	var id int64
+	if err := pg.Pool().QueryRow(ctx, `
+		SELECT id FROM statement_proposals WHERE statement_key = $1::uuid AND status = 'pending'
+		ORDER BY id DESC LIMIT 1`, keys[1]).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	res, err := pg.ApplyChange(ctx, store.Change{PlaybookID: page, Check: store.CheckTodo, Resolves: []int64{id},
+		By: store.ActorPageLoop, Session: "test-run", Role: store.RoleResearch, Why: "the tip says it",
+		Moves: []store.Move{{Kind: store.MoveRemove, Key: keys[1]}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Kept {
+		t.Fatalf("not kept: %s", res.Why)
+	}
+	if got := bodies(t, pg, page); len(got) != 2 {
+		t.Errorf("page has %d statements, want 2", len(got))
+	}
+}

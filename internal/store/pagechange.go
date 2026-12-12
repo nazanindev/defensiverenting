@@ -444,7 +444,7 @@ func (pg *PG) ApplyChange(ctx context.Context, c Change) (ChangeResult, error) {
 				   SET status = 'superseded', decided_by = $2, decided_at = NOW(), snoozed_until = NULL,
 				       decision_note = 'The statement left the page in a page loop change'
 				 WHERE statement_key = ANY($1::uuid[]) AND status IN ('pending', 'snoozed')
-				   AND NOT (id = ANY(COALESCE($3, '{}')::bigint[]))`, gone, c.By, c.Resolves); err != nil {
+				   AND NOT (id = ANY(COALESCE($3::bigint[], '{}')))`, gone, c.By, c.Resolves); err != nil {
 				return err
 			}
 		}
