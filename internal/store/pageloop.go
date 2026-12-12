@@ -54,6 +54,9 @@ type TopicPage struct {
 	// Unread counts the statements waiting for the reader pass.
 	Fails  int
 	Unread int
+	// SectionsUnread counts the sections that have not passed the section
+	// read for the page as it is now, on a topic that takes one.
+	SectionsUnread int
 	// ToConfirm counts the code quotes waiting for a person's read
 	// (ADR-038).
 	ToConfirm int
@@ -265,8 +268,13 @@ func (pg *PG) pagesOf(ctx context.Context, audited []AuditRow) ([]TopicPage, err
 		}
 	}
 
+	sections, err := sectionStates(ctx, pg.pool, ids)
+	if err != nil {
+		return nil, err
+	}
 	for i := range out {
 		p := &out[i]
+		p.SectionsUnread = sectionsLeft(sections[p.PageID])
 		for _, f := range p.Findings {
 			switch {
 			case f.Code == unreviewedCode:
@@ -294,12 +302,14 @@ func (pg *PG) pagesOf(ctx context.Context, audited []AuditRow) ([]TopicPage, err
 		case p.PageID == 0:
 			p.State = PageNone
 		case p.Fails == 0 && p.Unread == 0 && p.ToConfirm == 0 && p.Status == "published":
+			// A live page is not read again section by section: the read
+			// belongs to the draft that would replace it.
 			p.State = PageDone
-		case p.Fails == 0 && p.Unread == 0 && p.ToConfirm == 0:
+		case p.Fails == 0 && p.Unread == 0 && p.ToConfirm == 0 && p.SectionsUnread == 0:
 			p.State = PageReady
 		case stuck[p.PageID] != "":
 			p.State, p.Why = PageStuck, stuck[p.PageID]
-		case p.Fails == 0 && p.Unread == 0:
+		case p.Fails == 0 && p.Unread == 0 && p.SectionsUnread == 0:
 			// Nothing is left for the agent. The planned next step is a
 			// person's read of the code quotes.
 			p.State = PageConfirm
@@ -825,6 +835,7 @@ const (
 	RoleResearch = "research" // every move, new sources included; records a page as stuck
 	RoleReader   = "reader"   // stamps statements; changes nothing
 	RoleChecker  = "checker"  // makes the second search before "no law found" is filed
+	// RoleSection, in sectionread.go, reads each section against its heading.
 )
 
 // LoopAgent is one agent of a run: its job and the one page it may work.
@@ -843,7 +854,7 @@ func tokenHash(token string) string {
 // page.
 func (pg *PG) MintAgent(ctx context.Context, session, role string, playbookID int64) (string, error) {
 	session = strings.TrimSpace(session)
-	if role != RoleFixer && role != RoleResearch && role != RoleReader && role != RoleChecker {
+	if role != RoleFixer && role != RoleResearch && role != RoleReader && role != RoleChecker && role != RoleSection {
 		return "", fmt.Errorf("no such job %q", role)
 	}
 	var held bool

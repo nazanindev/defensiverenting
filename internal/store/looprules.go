@@ -470,7 +470,7 @@ var otherRules = []LoopRule{
 	{StageRun, "One agent in a state", "A page is not taken while a run holds another page in that state."},
 	{StageRun, "Five pages a run", "A run holds five pages at most."},
 	{StageRun, "The code states are set aside", "Arkansas, Georgia, Mississippi and Tennessee are taken only by a run that opens them on purpose."},
-	{StageRun, "A token for one job on one page", "Each agent gets a token for its job (fixer, research, second search, reader) and its page. A command reads the job from the token."},
+	{StageRun, "A token for one job on one page", "Each agent gets a token for its job (fixer, research, second search, reader, section reader) and its page. A command reads the job from the token."},
 	{StageRun, "A page ends one of two ways", "A page with something failing is not released. It is fixed, or the research agent records it as stuck and says why."},
 
 	{StageFix, "Each move touches its own part", "A wording fix keeps the citations. A quote fix keeps the sentence and the sources. A label fix changes nothing a reader sees. A merge keeps every citation of both statements."},
@@ -482,6 +482,9 @@ var otherRules = []LoopRule{
 	{StageRead, "The reader is not the writer", "A page the loop worked is stamped only with its reader's token."},
 	{StageRead, "Read once nothing fails", "The reader stamps only when no check fails. A to-do it filed itself does not stop it."},
 	{StageRead, "The stored quote", "A stamp needs the passage that backs the sentence, found word for word in the live source."},
+	{StageRead, "Each section answers its question", "After every statement has passed, a second reader takes each section as a renter would and says whether it answers the question in its heading. A page is ready only when every section has passed."},
+	{StageRead, "A changed section is read again", "A verdict stands only for the section as it was read. A change to its statements, their order or their notes voids it, and a statement moved between sections voids both. A section that passed and has not changed is not read again."},
+	{StageRead, "A failed section gets two fixes", "A failed section becomes a to-do on its statements. If it fails again after two fixes, the page is held for a person."},
 }
 
 // LoopRules is every rule the loop holds, by stage, in the order the

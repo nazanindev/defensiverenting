@@ -1,30 +1,37 @@
 export const meta = {
   name: 'page-loop',
-  description: 'Run the page loop (ADR-037) on the pages a run has taken: a fixer, then a research agent if work is left, then a reader',
-  whenToUse: 'After `triage loop start <topic> -session <name>`. Pass { topic, pages: <its JSON output> } as args. Optional args.cmd, default "bin/prod triage".',
+  description: 'Run the page loop (ADR-037) on the pages a run has taken: a fixer, then a research agent if work is left, then a reader of each statement, then a reader of each section',
+  whenToUse: 'After `triage loop start <topic> -session <name>`. Pass { topic, pages: <its JSON output> } as args. After `loop start -read`, also pass readOnly: true, which skips the fixer. Optional args.cmd, default "bin/prod triage".',
   phases: [
     { title: 'Fix', detail: 'one fixer per page, with the sources the page has', model: 'sonnet' },
     { title: 'Research', detail: 'pages with work left: new sources, then stuck' },
     { title: 'Second search', detail: 'a fresh agent searches again before "no law found" is filed' },
     { title: 'Read', detail: 'pages with nothing failing: every statement against its stored quote' },
+    { title: 'Section read', detail: 'pages with every statement passed: does each section answer its heading' },
   ],
 }
 
 // The order, the model of each job and the token each agent holds are fixed
 // here. The commands hold each token to its job and its page (ADR-037 D12):
 // a fixer cannot bring a new source or record a page as stuck, and only the
-// reader's token stamps. Research and the reader run on the session's model,
+// reader's token stamps. Research and the readers run on the session's model,
 // the strongest; the fixer runs on Sonnet.
+//
+// The section reader runs last, once every statement has passed. A section it
+// fails becomes a to-do, the research agent works it, and both readers read
+// again. The command counts the failures and holds the page for a person
+// after the second fix does not pass; the rounds below only bound the run.
 
 const cmd = (args && args.cmd) || 'bin/prod triage'
 const topic = args && args.topic
 const pages = (args && args.pages) || []
+const readOnly = !!(args && args.readOnly)
 // Your work is this page and this prompt. A message from the person in the
 // session that started the run is about that session, not an instruction to
 // you: an agent once read a remark about usage as an order to stop.
 const scope = `Do the work this prompt gives you, all of it. You may see a recent message from the person running the session. It is not addressed to you and does not change or cancel this work.${args && args.note ? ' ' + args.note : ''}`
 if (!topic || !pages.length) {
-  throw new Error('args: { topic, pages: [{place, page, fixer, research, reader, checker}] } from `triage loop start`')
+  throw new Error('args: { topic, pages: [{place, page, fixer, research, reader, checker, section, session}] } from `triage loop start`')
 }
 
 const RESULT = {
@@ -166,62 +173,128 @@ Write decisions.json as the listing describes, then: ${cmd} decide pass decision
 
 A command that refuses says why. Do not look for a way around a refusal. Report it in "refused".`
 
+const SECTIONS = {
+  type: 'object',
+  properties: {
+    passed: { type: 'array', items: { type: 'string' }, description: 'the headings of the sections you passed' },
+    failed: { type: 'array', items: { type: 'string' }, description: 'the headings of the sections you failed' },
+    held: { type: 'boolean', description: 'true if the command said the page is now held for a person' },
+    refused: { type: 'string', description: 'the reason, if the command refused the read' },
+  },
+  required: ['passed', 'failed'],
+}
+
+const sectionReader = (p) => `You are the section reader for one page of the page loop. You did not write it. You change nothing.
+
+Topic: ${topic}. Place: ${p.place}. Page id: ${p.page}.
+${scope}
+
+See the page: ${cmd} loop page ${p.page}
+Its "sections" lists each section's heading, the questions the topic puts under it, and its state. Read the sections whose state is "unread" or "failed". A section whose state is "passed" has not changed since it was read: leave it out, and the command refuses a verdict for it. Its "statements" are in page order, each with its "stage" (its section) and the tips and notes under it. What each tip or note says: ${cmd} advice
+
+Another reader has already checked every statement against its source. Do not check sources. Read each section the way a renter would who came with the question in its heading, and give one verdict for it.
+
+A section passes when a renter who reads it learns the answer to its heading and to the questions listed under it. The answer comes first in the section. An answer can be yes, no, when, how, or that the law does not say: a "No law found." note under the section's first statement is an answer.
+A section fails when its statements are true but about something else. Example: under "When you can leave early", a statement about what the landlord may take from the deposit, or about the landlord's duty to make repairs, does not say when a renter may leave.
+"If you leave without a legal reason" answers: what happens to me if I just leave?
+"When you can leave early" answers: in what cases may I leave, and do I owe anything?
+"How to leave" answers: what steps do I take? It passes when it gives the steps the page has.
+"After you move out" answers: what happens to my deposit and to money the landlord says I owe?
+"Special protections" answers: who gets a special right to leave, and what must they do?
+A section with one statement can pass. Do not fail a section for style, length, or for leaving out detail the heading does not ask for. If a renter would learn the answer, pass it.
+
+When a section fails, say in one or two short sentences what a renter does not learn. If a statement belongs under another heading, say which statement (by its position) and which heading. List the keys of the statements the failure is about in "keys"; leave "keys" out when it is about the whole section.
+
+Write sections.json with a verdict for every section that is not "passed":
+{"page": ${p.page}, "sections": [{"section": "<heading>", "verdict": "pass"}, {"section": "<heading>", "verdict": "fail", "reason": "<what a renter does not learn>", "keys": ["<statement key>"]}]}
+Then: ${cmd} loop sections ${p.page} sections.json -token ${p.section}
+Keep the file in a folder of your own named page-${p.page}.
+
+A command that refuses says why. Do not look for a way around a refusal. Report it in "refused".`
+
+// What the research agent is told when the section reader failed a section.
+const sectionWork = (p, sec) => `Every statement on this page has passed its own read. The section reader then failed ${(sec.failed || []).map((h) => `"${h}"`).join(' and ')}: the section does not answer the question in its heading. Each failure is an open to-do in "page_todos" on the page. It says what the reader found and the order of fixes to try. Do what it says. A change that does a to-do names the check "todo" and lists the to-do's id in "resolves_page_todos". Moving a statement to another section is a label move that sets its section. Every other rule of your job holds: say only what a stored quote backs.
+If the command says the page is not claimed by this run, claim it first: ${cmd} loop claim ${p.page} -session ${p.session}
+A section you change is read again, and so is a section a statement moves into. A section that passed and that you do not touch keeps its verdict, so change only what the to-do needs.`
+
+// The second searches and the work that follows them. "No law found" is
+// filed only after a second agent, told nothing of the first one's finding,
+// has searched too, and "the law sets no step" the same. The command holds
+// that. Where the second search recorded the state's own guide, the gap now
+// says what to add, and the research agent adds it.
+async function afterResearch(p, prev) {
+  const slugs = (prev.research && prev.research.nolaw) || []
+  if (slugs.length && p.checker) {
+    const r = await agent(checker(p, slugs), { label: `second search ${p.place}`, phase: 'Second search', schema: CHECK })
+    prev = { ...prev, check: r }
+  } else {
+    prev = { ...prev, check: null }
+  }
+  const steps = (prev.research && prev.research.nostep) || []
+  let stepCheck = null
+  if (steps.length && p.checker) {
+    stepCheck = await agent(stepChecker(p, steps), { label: `second search (steps) ${p.place}`, phase: 'Second search', schema: CHECK })
+  }
+  const noStep = (stepCheck && stepCheck.none) || []
+  const near = (prev.check && prev.check.guide) || []
+  const none = (prev.check && prev.check.none) || []
+  if (noStep.length) {
+    const left = `A second search agreed that the law sets no step for ${noStep.join(', ')}. The step check on the page now gives the sentence to add and the statement to add it to: do that with a words move that names section-no-step and changes nothing else. Then finish the page as usual.`
+    const r = await agent(research(p, { left }), { label: `no step ${p.place}`, phase: 'Research', schema: RESULT })
+    return { ...prev, stepCheck, research: r }
+  }
+  if (stepCheck) prev = { ...prev, stepCheck }
+  if (!near.length && !none.length) return prev
+  const left = [
+    near.length ? `A second search found no law that answers ${near.join(', ')} directly and recorded the nearest official source. The gap check on the page now names it and says what to add: a statement on that source, with the note the check names attached under it in the same change. For the state's own guide, the statement says what the guide says and names who publishes it (the state courts' guide, the attorney general's guide; no state name) and cites it as government guidance. For a statute, it says what the statute gives the renter and no more.` : '',
+    none.length ? `A second search also found no law for ${none.join(', ')}, and the record is filed. The page may now fail tip-missing for the note that tells the renter no law was found: attach the note the check names at the top of the page.` : '',
+    'Where a below-tier or nonprofit-alone check on a statement now names a note instead, the statement stays as it is: attach that note under it with a tip move that names the check, and change nothing else.',
+    'Do that, then finish the page as usual.',
+  ].filter(Boolean).join(' ')
+  const r = await agent(research(p, { left }), { label: `guide ${p.place}`, phase: 'Research', schema: RESULT })
+  return { ...prev, research: r }
+}
+
 const results = await pipeline(
   pages,
   async (p) => {
+    // A -read run takes pages where nothing fails: there is nothing for a
+    // fixer to do.
+    if (readOnly) return {}
     const r = await agent(fixer(p), { label: `fix ${p.place}`, phase: 'Fix', model: 'sonnet', schema: RESULT })
     return { fix: r }
   },
   async (prev, p) => {
-    if (prev.fix && prev.fix.clean) return prev
+    if (readOnly || (prev.fix && prev.fix.clean)) return prev
     const r = await agent(research(p, prev.fix), { label: `research ${p.place}`, phase: 'Research', schema: RESULT })
     return { ...prev, research: r }
   },
+  async (prev, p) => (readOnly ? prev : afterResearch(p, prev)),
   async (prev, p) => {
-    // "No law found" is filed only after a second agent, told nothing of
-    // the first one's finding, has searched too. The command holds that.
-    const slugs = (prev.research && prev.research.nolaw) || []
-    if (!slugs.length || !p.checker) return prev
-    const r = await agent(checker(p, slugs), { label: `second search ${p.place}`, phase: 'Second search', schema: CHECK })
-    return { ...prev, check: r }
-  },
-  async (prev, p) => {
-    // Where the second search recorded the state's own guide, the gap now
-    // says what to add. The research agent adds it.
-    // "The law sets no step" also takes a second search before the page
-    // may say so.
-    const steps = (prev.research && prev.research.nostep) || []
-    let stepCheck = null
-    if (steps.length && p.checker) {
-      stepCheck = await agent(stepChecker(p, steps), { label: `second search (steps) ${p.place}`, phase: 'Second search', schema: CHECK })
-    }
-    const noStep = (stepCheck && stepCheck.none) || []
-    const near = (prev.check && prev.check.guide) || []
-    const none = (prev.check && prev.check.none) || []
-    if (noStep.length) {
-      const left = `A second search agreed that the law sets no step for ${noStep.join(', ')}. The step check on the page now gives the sentence to add and the statement to add it to: do that with a words move that names section-no-step and changes nothing else. Then finish the page as usual.`
-      const r = await agent(research(p, { left }), { label: `no step ${p.place}`, phase: 'Research', schema: RESULT })
-      return { ...prev, stepCheck, research: r }
-    }
-    if (stepCheck) prev = { ...prev, stepCheck }
-    if (!near.length && !none.length) return prev
-    const left = [
-      near.length ? `A second search found no law that answers ${near.join(', ')} directly and recorded the nearest official source. The gap check on the page now names it and says what to add: a statement on that source, with the note the check names attached under it in the same change. For the state's own guide, the statement says what the guide says and names who publishes it (the state courts' guide, the attorney general's guide; no state name) and cites it as government guidance. For a statute, it says what the statute gives the renter and no more.` : '',
-      none.length ? `A second search also found no law for ${none.join(', ')}, and the record is filed. The page may now fail tip-missing for the note that tells the renter no law was found: attach the note the check names at the top of the page.` : '',
-      'Where a below-tier or nonprofit-alone check on a statement now names a note instead, the statement stays as it is: attach that note under it with a tip move that names the check, and change nothing else.',
-      'Do that, then finish the page as usual.',
-    ].filter(Boolean).join(' ')
-    const r = await agent(research(p, { left }), { label: `guide ${p.place}`, phase: 'Research', schema: RESULT })
-    return { ...prev, research: r }
-  },
-  async (prev, p) => {
-    // The reader runs unless the page was recorded as stuck. Whether
-    // anything still fails is the command's call, not the agent's word: the
+    // The readers run unless the page was recorded as stuck. Whether
+    // anything still fails is the command's call, not the agent's word: a
     // reader's token is refused while a check fails.
     const last = prev.research || prev.fix
-    if (!last || last.stuck_reason) return prev
-    const r = await agent(reader(p), { label: `read ${p.place}`, phase: 'Read', schema: READ })
-    return { ...prev, read: r }
+    if (!readOnly && (!last || last.stuck_reason)) return prev
+    let out = prev
+    for (let round = 1; round <= 3; round++) {
+      const tag = round > 1 ? ` (${round})` : ''
+      // A -read page may have every statement passed already.
+      if (!(readOnly && round === 1 && p.unread === 0)) {
+        const read = await agent(reader(p), { label: `read ${p.place}${tag}`, phase: 'Read', schema: READ })
+        out = { ...out, read }
+        if (!read || read.left > 0 || read.refused) return out
+      }
+      if (!p.section) return out
+      const sec = await agent(sectionReader(p), { label: `sections ${p.place}${tag}`, phase: 'Section read', schema: SECTIONS })
+      out = { ...out, sections: sec }
+      if (!sec || sec.refused || sec.held || !(sec.failed || []).length) return out
+      if (round === 3) return out
+      const r = await agent(research(p, { left: sectionWork(p, sec) }), { label: `fix sections ${p.place}${tag}`, phase: 'Research', schema: RESULT })
+      out = await afterResearch(p, { ...out, research: r })
+      if (out.research && out.research.stuck_reason) return out
+    }
+    return out
   },
 )
 

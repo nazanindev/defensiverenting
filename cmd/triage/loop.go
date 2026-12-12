@@ -123,6 +123,8 @@ func loop(ctx context.Context, pg *store.PG, args []string) {
 			}
 		}
 		fmt.Printf("page %d: %s settled as %s by %s\n", id, *concept, *as, *by)
+	case "sections":
+		loopSections(ctx, pg, args[1:])
 	case "reset":
 		fs := flag.NewFlagSet("loop reset", flag.ExitOnError)
 		id := idAndFlags(fs, args[1:])
@@ -285,9 +287,12 @@ type loopPageOut struct {
 	PageNotes   []string             `json:"page_notes,omitempty"`
 	// NoLawWaiting is the questions a research agent found no law for, each
 	// waiting for a second search.
-	NoLawWaiting  []string        `json:"nolaw_waiting,omitempty"`
-	Statements    []loopStatement `json:"statements"`
-	RecentDiscard []string        `json:"recent_discards,omitempty"`
+	NoLawWaiting []string `json:"nolaw_waiting,omitempty"`
+	// Sections is each section with its standing verdict from the section
+	// read, on a topic that takes one.
+	Sections      []store.PageSection `json:"sections,omitempty"`
+	Statements    []loopStatement     `json:"statements"`
+	RecentDiscard []string            `json:"recent_discards,omitempty"`
 }
 
 func finding(f store.AuditFinding) loopFinding {
@@ -375,6 +380,9 @@ func loopPage(ctx context.Context, pg *store.PG, args []string) {
 		}
 		out.Statements = append(out.Statements, so)
 	}
+	if out.Sections, err = pg.PageSections(ctx, id); err != nil {
+		fatal(err)
+	}
 	steps, err := pg.PageSteps(ctx, id)
 	if err != nil {
 		fatal(err)
@@ -448,6 +456,12 @@ type startRow struct {
 	Research string `json:"research"`
 	Reader   string `json:"reader"`
 	Checker  string `json:"checker"`
+	Section  string `json:"section"`
+	// Session is the run's name. An agent that finds the page given back
+	// claims it again under this name.
+	Session string `json:"session"`
+	// Unread counts the statements the reader has not passed.
+	Unread int `json:"unread"`
 }
 
 // loopStart takes the pages of a topic that have work left, as many as a
@@ -464,6 +478,7 @@ func loopStart(ctx context.Context, pg *store.PG, args []string) {
 	codeStates := fs.Bool("code-states", false, "also take pages in Arkansas, Georgia, Mississippi and Tennessee, which are set aside for their own batch")
 	pilot := fs.Bool("pilot", false, "only the three pilot states")
 	place := fs.String("place", "", "only these places, comma separated slugs")
+	read := fs.Bool("read", false, "take the pages where no check fails and a read is left: statements the reader has not passed, or sections not read")
 	if err := fs.Parse(args[1:]); err != nil {
 		fatal(err)
 	}
@@ -487,8 +502,9 @@ func loopStart(ctx context.Context, pg *store.PG, args []string) {
 		if p.PageID == 0 || p.State != store.PageFixing || (len(want) > 0 && !slices.Contains(want, p.PlaceSlug)) {
 			continue
 		}
-		if p.Fails == 0 {
-			// Only unread statements are left: the reader pass, not a run.
+		if (p.Fails == 0) != *read {
+			// With nothing failing, only a read is left: the statements the
+			// reader has not passed, or the sections. That is a -read run.
 			continue
 		}
 		draft, err := claimDraft(ctx, pg, p.PageID, *session)
@@ -502,8 +518,8 @@ func loopStart(ctx context.Context, pg *store.PG, args []string) {
 			}
 			continue
 		}
-		row := startRow{Place: p.Place, Page: draft}
-		for role, into := range map[string]*string{store.RoleFixer: &row.Fixer, store.RoleResearch: &row.Research, store.RoleReader: &row.Reader, store.RoleChecker: &row.Checker} {
+		row := startRow{Place: p.Place, Page: draft, Session: *session, Unread: p.Unread}
+		for role, into := range map[string]*string{store.RoleFixer: &row.Fixer, store.RoleResearch: &row.Research, store.RoleReader: &row.Reader, store.RoleChecker: &row.Checker, store.RoleSection: &row.Section} {
 			if *into, err = pg.MintAgent(ctx, *session, role, draft); err != nil {
 				fatal(err)
 			}
@@ -796,4 +812,43 @@ func loopHold(ctx context.Context, pg *store.PG, args []string) {
 		}
 	}
 	fmt.Printf("page %d is held: %s\n", id, strings.TrimSpace(*reason))
+}
+
+// sectionsFile is one section read as the reader writes it: a verdict for
+// every section of the page.
+type sectionsFile struct {
+	Page     int64                  `json:"page"`
+	Sections []store.SectionVerdict `json:"sections"`
+}
+
+// loopSections files the section reader's verdicts on a page. Every rule is
+// the command's: who may read, when, that the read covers every section,
+// and what a failure leaves behind.
+func loopSections(ctx context.Context, pg *store.PG, args []string) {
+	if len(args) < 2 {
+		fatal(errors.New("loop sections <id> <file.json> -token <section reader's token>"))
+	}
+	fs := flag.NewFlagSet("loop sections", flag.ExitOnError)
+	token := fs.String("token", "", "the section reader's token")
+	id := idAndFlags(fs, append([]string{args[0]}, args[2:]...))
+	raw, err := os.ReadFile(args[1]) // #nosec G304 G703 -- the file named on the command line is the job
+	if err != nil {
+		fatal(err)
+	}
+	var f sectionsFile
+	if err := json.Unmarshal(raw, &f); err != nil {
+		fatal(fmt.Errorf("%s: %w", args[1], err))
+	}
+	if f.Page != 0 && f.Page != id {
+		fatal(fmt.Errorf("the file is for page %d, not page %d", f.Page, id))
+	}
+	a, err := pg.SectionReaderMayRead(ctx, id, *token)
+	if err != nil {
+		fatal(err)
+	}
+	res, err := pg.RecordSectionReads(ctx, id, a.Session, store.ActorPageLoop, f.Sections)
+	if err != nil {
+		fatal(err)
+	}
+	emit(res)
 }

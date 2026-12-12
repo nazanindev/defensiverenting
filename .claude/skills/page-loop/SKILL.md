@@ -23,8 +23,10 @@ Read `docs/ADRs/ADR-037-page-loop.md` once. This file is how to run it.
 The main session does three things. It does not fix pages itself.
 
 1. `bin/prod triage loop start <topic> -session <name> -pilot` takes the pages with work left, five at most, and prints one token for each agent of each page. Drop `-pilot` once a person has passed the pilot.
-2. Run the `page-loop` workflow (`.claude/workflows/page-loop.js`) with `{ topic, pages: <that output> }`. It starts, for each page: a fixer on Sonnet, then a research agent if work is left, then a reader if nothing fails. The order, the models and the tokens are fixed in the script.
+2. Run the `page-loop` workflow (`.claude/workflows/page-loop.js`) with `{ topic, pages: <that output> }`. It starts, for each page: a fixer on Sonnet, then a research agent if work is left, then a reader if nothing fails, then a section reader once every statement has passed. The order, the models and the tokens are fixed in the script.
 3. `bin/prod triage loop <topic>` and report done, ready, being fixed, stuck and held, with the kept and discarded counts. For more pages, start again.
+
+A page where nothing fails and only a read is left (statements the reader has not passed, or sections not read) is taken with `loop start ... -read`. Run the workflow with `readOnly: true` added to the args: it skips the fixer and goes to the readers.
 
 ## Order for a topic
 
@@ -33,7 +35,7 @@ The main session does three things. It does not fix pages itself.
 3. **A person passes the pilot** on the topic's screen. Until then a claim on any other place is refused. No command passes a pilot.
 4. **The rest**, five pages a run. A second claim in a state is refused: agents on one state share a source site.
 
-## The three agents of a page
+## The agents of a page
 
 Each holds a token for its job and its page. The command reads the job from the token.
 
@@ -42,6 +44,22 @@ Each holds a token for its job and its page. The command reads the job from the 
 | Fixer | Sonnet | `words`, `label`, `quote`, `remove`, `merge`, `order`, `tip`, `untip`; release a page with nothing failing | `claim`, `add`; record the page as stuck; stamp |
 | Research | the strongest | every move; release; record the page as stuck | stamp |
 | Reader | the strongest | stamp statements with `triage decide pass ... -token`, once nothing on the page fails | change anything |
+| Section reader | the strongest | give one verdict for each section with `triage loop sections <id> <file.json> -token`, once every statement has passed | change anything; judge sources |
+
+### The section read
+
+The statement reader asks whether a stored quote backs a sentence. The section reader asks whether a section answers the question in its heading. A section of true statements about something else fails. It is on for a topic when `topics.section_read` is set.
+
+The command holds the rules:
+
+- A read covers every section that has no standing pass, and no other.
+- A verdict stands only for the section as it was read. A change to a section's statements, their order or their notes voids its verdict. A statement moved from one section to another voids both.
+- A section that passed and has not changed is not read again.
+- A page is ready only when every section has passed.
+- A failed section becomes a to-do on its statements. The to-do gives the order of fixes: put the answer first; reword a statement to say what its quote answers; move a statement to the section whose question it answers and merge it there; find the law; propose "no law found". Each fact has one home, the section whose question it answers.
+- After two fixes that do not pass, the third failure holds the page for a person, with the need "Decide".
+
+`loop page` shows each section's standing verdict in `sections`.
 
 A page goes to a person as stuck only after the research agent has tried it. A stuck page waits for a person's retry. The one exception: when a page stuck on a fault in the command and that fault is now fixed, the session that runs the loop clears it with `bin/prod triage loop retry <draft-id> -reason "<what was fixed>"`. Never use it for a page that stuck on its content or its sources.
 

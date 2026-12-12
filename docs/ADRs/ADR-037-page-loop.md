@@ -138,6 +138,19 @@ What the first pilot showed (2026-12-04, breaking a lease). The count of failing
 
 A rule from reading the pilot pages (2026-12-05): what a tip, a warning or a page note says is said by attaching the registry entry, never by writing its words into a statement. The checks held this for the "owe" and "evict" warnings only. They now hold it for every warning (`warning-in-statement`) and for the known line of every tip (`advice-in-statement`). The shared statements are held to it too: the pay-and-benefits statement ended with the court papers tip in other words, and the fix is the same cut on every page, made page by page in drafts. The court money note no longer needs a quote from the page's own state (migration 000102): it only speaks where a page names an award, and what it says is true everywhere. The test is by known phrases plus a strict near-copy match; a looser word match was tried and flagged plain rules of law. A tip said in other words is for the reader to catch.
 
+Amended 2026-12-11: the section read. Every check so far judged a statement, or counted that a question had a statement tagged for it. Nothing asked whether a section answers the question in its heading. North Carolina's section on when a renter may leave held a deposit rule and a repair duty, both true and sourced, and neither said when a renter may leave. A second reader now reads each section as a renter would, once every statement has passed, and gives one verdict for it. A topic takes the read when `topics.section_read` is set; Breaking a Lease is the first.
+
+| Rule | How it is held |
+|---|---|
+| A read covers what waits | `loop sections` refuses a file without a verdict for every section that has no standing pass. |
+| A changed section is read again | A verdict is stored with a hash of the section: its statements in order, their words and the notes under them. A verdict with another hash does not count. A statement moved between sections changes both hashes. |
+| A passed section is left alone | A verdict for a section that passed and has not changed is refused. A second reader could disagree with the first about the same words, and that would send a sound section back to be fixed. |
+| Ready means every section passed | A draft is ready only when no section is unread or failed. |
+| Each fact has one home | A failed section becomes a to-do whose words the command writes: put the answer first, reword to what the quote answers, move a statement to the section whose question it answers and merge it there, find the law, propose "no law found". A "No law found." note that leads a section is an answer. |
+| Two fixes, then a person | The third failure of a section holds the page with the need "Decide". |
+
+The section reader has its own token and changes nothing. It does not judge sources.
+
 ## The workflow
 
 For an existing topic:
