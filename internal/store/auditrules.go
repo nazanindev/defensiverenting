@@ -502,6 +502,14 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 				if a.Use == "never" || (len(said) > 0 && a.Kind != "tip") {
 					continue
 				}
+				// The statement that answers a warning's own question may
+				// say the consequence as law. Ohio's statute lists what a
+				// landlord can do when a renter refuses a lawful entry; that
+				// sentence is the answer, with its source, and the note
+				// under it is the caution. Taking it out would lose the law.
+				if r := tipRules[a.Slug]; r.needed && slices.Contains(r.concepts, s.Concept) && bestTier(s) <= sourceTiers["court_ruling"] {
+					continue
+				}
 				if sent := repeatsAdvice(s.Body, a.Body); sent != "" {
 					add(AuditWarnings, "advice-in-statement", i+1, false,
 						fmt.Sprintf("statement %d says what %q says (%q): take the sentence out and attach %q", i+1, a.Slug, sent, a.Slug))
@@ -701,6 +709,13 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 		for _, a := range in.Shape.Advice {
 			switch {
 			case a.Use == "every_page" && !onPage[a.Slug]:
+				// A tip sits under a statement that names its step. On a
+				// page where no statement does (Wyoming's entry page, where
+				// no law was found on what to do after a wrong entry), the
+				// tip has no place, so it is not asked for.
+				if r, ok := tipRules[a.Slug]; ok && a.Kind == "tip" && !r.fitsAny(in.Statements) {
+					continue
+				}
 				at := 0
 				for i, s := range in.Statements {
 					if slices.Contains(tipRules[a.Slug].concepts, s.Concept) {
@@ -1271,6 +1286,25 @@ func (r tipRule) homeFor(ss []AuditStatement) []int {
 		}
 	}
 	return out
+}
+
+// fitsAny says some statement on the page can carry the tip: it answers one
+// of the tip's concepts, or one of its sentences names the tip's step.
+func (r tipRule) fitsAny(ss []AuditStatement) bool {
+	for _, st := range ss {
+		if slices.Contains(r.concepts, st.Concept) {
+			return true
+		}
+		if r.under == nil {
+			continue
+		}
+		for _, sent := range strings.SplitAfter(st.Body, ". ") {
+			if r.under.MatchString(sent) && (r.not == nil || !r.not.MatchString(sent)) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 var tipRules = map[string]tipRule{

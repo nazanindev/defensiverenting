@@ -810,3 +810,57 @@ func TestIntroFindings(t *testing.T) {
 		t.Errorf("a topic with no intro rule: got %v", got)
 	}
 }
+
+// The statement on saying no may state, from the statute, what a landlord
+// can do when a renter refuses. That is not the warning written into a
+// statement. The same sentence resting on guidance alone is.
+func TestPageAuditLawMaySayTheConsequence(t *testing.T) {
+	note := "If you say no to an entry the law allows, your landlord can say you broke your lease and file an eviction case. If you think an entry is not allowed, say so in writing and keep a copy."
+	shape := &TopicShape{
+		Advice:    []ShapeAdvice{{Slug: "refuse-entry-risk", Kind: "page_note", Use: "where_it_fits", Body: note}},
+		Questions: []ShapeQuestion{{Slug: "refuse-entry", Stage: "Can you say no"}},
+	}
+	body := "You cannot refuse to let your landlord in without a good reason. If you say no to an entry the law allows, your landlord can say you broke your lease and file an eviction case."
+	count := func(kind string) int {
+		in := AuditInput{
+			Language: "en", PageKind: "situation", Shape: shape, Stages: []string{"Can you say no"},
+			Statements: []AuditStatement{{Key: "a", Concept: "refuse-entry", Stage: "Can you say no", Body: body,
+				Citations: []QualityCitation{{SourceKind: kind, Quote: "q", Locator: "l", URL: "https://example.gov/a"}}}},
+			Notes: []AuditNote{{Slug: "refuse-entry-risk", Kind: "page_note", StatementKey: "a"}},
+		}
+		n := 0
+		for _, f := range PageAuditChecks(in) {
+			if f.Code == "advice-in-statement" {
+				n++
+			}
+		}
+		return n
+	}
+	if got := count("statute"); got != 0 {
+		t.Errorf("the consequence from a statute: advice-in-statement = %d, want 0", got)
+	}
+	if got := count("gov_guidance"); got != 1 {
+		t.Errorf("the note's words on guidance alone: advice-in-statement = %d, want 1", got)
+	}
+}
+
+// A tip every page carries is not asked for on a page where no statement
+// can carry it.
+func TestPageAuditEveryPageTipNeedsAHome(t *testing.T) {
+	shape := &TopicShape{Advice: []ShapeAdvice{{Slug: "entry-log", Kind: "tip", Use: "every_page"}}}
+	missing := func(ss []AuditStatement) int {
+		n := 0
+		for _, f := range PageAuditChecks(AuditInput{Language: "en", PageKind: "situation", Shape: shape, Statements: ss}) {
+			if f.Code == "tip-missing" {
+				n++
+			}
+		}
+		return n
+	}
+	if got := missing([]AuditStatement{{Key: "a", Concept: "entry-notice-period", Body: "Your landlord must give you notice."}}); got != 0 {
+		t.Errorf("no statement the log tip fits: tip-missing = %d, want 0", got)
+	}
+	if got := missing([]AuditStatement{{Key: "a", Concept: "entry-penalties", Body: "You can ask a court to order your landlord to stop."}}); got != 1 {
+		t.Errorf("a statement the log tip fits: tip-missing = %d, want 1", got)
+	}
+}
