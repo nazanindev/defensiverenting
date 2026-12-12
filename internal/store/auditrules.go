@@ -750,7 +750,7 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 			// A special protections statement may run long (MaxSpecialWords).
 			// The extra words are not counted against the page, so the
 			// allowance does not crowd out the common case.
-			if in.Shape != nil && s.Stage == StageSpecial && in.Shape.Size.MaxStatementWords > 0 {
+			if in.Shape != nil && runsLong(in.Statements, i) && in.Shape.Size.MaxStatementWords > 0 {
 				n = min(n, in.Shape.Size.MaxStatementWords)
 			}
 			words += n
@@ -787,7 +787,7 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 		}
 		// A special protections statement may run longer (MaxSpecialWords).
 		stPage := page
-		stPage.Long = in.Shape != nil && s.Stage == StageSpecial
+		stPage.Long = in.Shape != nil && runsLong(in.Statements, i)
 		for _, v := range voice.LintOn(in.Language, map[string]string{"body_md": in.withoutNoStep(s)}, stPage) {
 			// The risk rules are said once, under warnings.
 			if strings.Contains(v, "a court judges only afterwards") || strings.Contains(v, "tells the renter they owe nothing") {
@@ -848,7 +848,7 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 		for i, s := range in.Statements {
 			n := len(strings.Fields(in.withoutNoStep(s)))
 			maxWords := sh.Size.MaxStatementWords
-			if maxWords > 0 && s.Stage == StageSpecial {
+			if maxWords > 0 && runsLong(in.Statements, i) {
 				// Four statements hold every protection a state gives. At
 				// the usual length they dropped what a renter must do to
 				// qualify (decided 2026-12-10).
@@ -1175,6 +1175,34 @@ var noLawNotes = map[string]string{
 	"duty-to-mitigate":      "no-law-new-renter",
 	"entry-notice-period":   "no-law-entry-notice",
 	"lock-change-rules":     "no-law-locks",
+	"rent-withholding":      "no-law-withhold-rent",
+	"repair-and-deduct":     "no-law-repair-deduct",
+}
+
+// LongListConcept is the question whose answer is a list: what a landlord
+// must keep working. The first statement on it that holds a list may run
+// to MaxSpecialWords, so the list is not cut to fit (decided 2026-12-11).
+const LongListConcept = "habitability-standard"
+
+// runsLong says whether statement i may run to MaxSpecialWords: a special
+// protections statement, or the page's one list of what must work. The
+// words past the usual cap are not counted against the page.
+func runsLong(ss []AuditStatement, i int) bool {
+	if ss[i].Stage == StageSpecial {
+		return true
+	}
+	isList := func(s AuditStatement) bool {
+		return s.Concept == LongListConcept && strings.Contains(s.Body, "\n- ")
+	}
+	if !isList(ss[i]) {
+		return false
+	}
+	for _, s := range ss[:i] {
+		if isList(s) {
+			return false
+		}
+	}
+	return true
 }
 
 // noLawSaid returns the first of the concepts the place has a "no law

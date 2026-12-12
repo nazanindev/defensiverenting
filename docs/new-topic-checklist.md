@@ -8,7 +8,7 @@ How the loop works is in `docs/ADRs/ADR-037-page-loop.md`. How an agent runs it 
 
 Who: a person and a session.
 
-A topic cannot run until its shape is filled. `bin/prod triage shape` lists every topic and the parts it is missing. As of 2026-12-11 Breaking a Lease, Facing Eviction and Landlord Entry are filled.
+A topic cannot run until its shape is filled. `bin/prod triage shape` lists every topic and the parts it is missing. As of 2026-12-11 Breaking a Lease, Facing Eviction, Landlord Entry and Repairs are filled.
 
 The shape has four parts:
 

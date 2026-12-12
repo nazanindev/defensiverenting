@@ -752,3 +752,22 @@ func TestPageAuditEntryWarnings(t *testing.T) {
 		}
 	}
 }
+
+// The one list of what a landlord must keep working may run long. A second
+// list, and a statement on another question, may not.
+func TestRunsLong(t *testing.T) {
+	list := "State law lists what must work:\n\n- Heat.\n- Water."
+	ss := []AuditStatement{
+		{Concept: "habitability-standard", Body: "Your landlord must keep your home fit to live in."},
+		{Concept: "habitability-standard", Body: list},
+		{Concept: "habitability-standard", Body: list},
+		{Concept: "rent-withholding", Body: list},
+		{Stage: StageSpecial, Body: "A renter who faces abuse may leave."},
+	}
+	want := []bool{false, true, false, false, true}
+	for i := range ss {
+		if got := runsLong(ss, i); got != want[i] {
+			t.Errorf("statement %d: runsLong = %v, want %v", i+1, got, want[i])
+		}
+	}
+}

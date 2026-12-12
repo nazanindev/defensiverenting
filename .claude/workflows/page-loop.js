@@ -202,6 +202,12 @@ const SECTION_ASKS = {
     "\"If your landlord comes in without notice\" answers: what can I do after an entry that broke the rules?",
     "\"Your locks\" answers: can I change my locks, and what must I do if I change them?",
   ],
+  'repairs-and-habitability': [
+    "A section fails when its statements are true but about something else. Example: under \"Ask in writing\", a statement that says a renter may hold back rent does not say how to ask for a repair.",
+    "\"What your landlord has to fix\" answers: what must my landlord keep working, and what counts as a problem they have to fix?",
+    "\"Ask in writing\" answers: how do I ask for the repair, and how long does my landlord get to fix it?",
+    "\"If it is still not fixed\" answers: what can I do next, can I hold back rent, and can I pay for the repair and take it off the rent? An inspection, a lawsuit, protection from retaliation and moving out belong here too. It passes when it answers the two rent questions, with the law or with a \"No law found.\" note, and gives the other options the page has.",
+  ],
 }
 const sectionAsks = (SECTION_ASKS[topic] || []).join('\n')
 if (pages.some((p) => p.section) && !sectionAsks) {
