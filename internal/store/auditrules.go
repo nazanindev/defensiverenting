@@ -446,7 +446,9 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 		}
 		// The lint's award words miss "can order your landlord to pay" and
 		// "owes you": money a court makes the landlord pay is an award too.
-		if w == "" && !page.Warns["award"] && awardOwedRe.MatchString(s.Body) &&
+		// A statement can carry two risks: the lint names one (ending a
+		// lease, say), and the money a court awards is still a second.
+		if w != "award" && !page.Warns["award"] && awardOwedRe.MatchString(s.Body) &&
 			!slices.Contains(voice.SaidOnceKinds(in.Language, s.Body), "award") {
 			add(AuditWarnings, "warning-missing", i+1, false,
 				fmt.Sprintf("statement %d says the landlord can owe the renter money and the page never says it is not automatic: attach the award note", i+1))
@@ -964,7 +966,13 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 
 // awardOwedRe is money a court makes the landlord pay the renter, in the
 // words the lint's award rule does not know.
-var awardOwedRe = regexp.MustCompile(`(?i)\b(court|judge) can (order|make) your landlord (to )?pay|\borders your landlord to pay\b|\bmust pay you\b|\bcan owe you\b|\bowes you (your|up to|\d)|\byou can (also )?(recover|ask for \d+ times)\b|\bmoney you may recover\b|\bcan be taken to court for the harm\b|\b(court|judge|it) (may|can) (also )?award\b|\baward (you )?(costs|money|damages)\b|\bcourt[^.]*\bmust refund\b`)
+var awardOwedRe = regexp.MustCompile(`(?i)\b(court|judge) can (order|make) your landlord (to )?pay|\borders your landlord to pay\b|\bmust pay you\b|\bcan owe you\b|\bowes you (your|up to|\d)|\byou can ((also|then|still|later|only|now) )?(recover|ask for \d+ times)\b|\bmoney you may recover\b|\bcan be taken to court for the harm\b|\b(court|judge|it) (may|can) (also )?award\b|\baward (you )?(costs|money|damages)\b|\bcourt[^.]*\bmust refund\b` +
+	// Found by reading every Breaking a Lease page (2026-12-11): a court
+	// that "may end your lease and order your landlord to pay", a court
+	// that "can order twice the deposit", "make your landlord pay you",
+	// "you are owed $2,000", and "your landlord owes double".
+	`|\b(court|judge) (can|may)\b[^.]{0,60}\border your landlord to pay\b|\b(court|judge) can (also )?order (twice|double|triple|\d+ times|court costs)\b` +
+	`|\bmake your landlord pay you\b|\byou are owed \$[\d,]+|\blandlord owes (double|twice|triple|\d+ times)\b`)
 
 var (
 	// namesSource is a booklet or brochure named in a statement's words.
@@ -1040,6 +1048,14 @@ func repeatsAdvice(body, advice string) string {
 				if ew[w] {
 					shared++
 				}
+			}
+			// Three shared words out of four is not a repeat: "Get your
+			// landlord's permission in writing first" shares landlord,
+			// writing and first with a tip about asking for money back, and
+			// says something else. Three count only when they are the
+			// whole of both sentences.
+			if shared == 3 && (len(sw) > 3 || len(ew) > 3) {
+				continue
 			}
 			if shared >= 3 && shared*4 >= len(sw)*3 && shared*4 >= len(ew)*3 {
 				return strings.TrimSpace(sent)

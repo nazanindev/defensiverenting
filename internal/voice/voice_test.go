@@ -406,6 +406,8 @@ func TestLint_awardSaysYouMustWinAndBePaid(t *testing.T) {
 		"If your landlord keeps your deposit, you can get 2 times the deposit. For a $1,000 deposit that is $2,000.",
 		"The landlord can owe you up to $2,000 for an illegal lockout.",
 		"You can sue in small claims court to get the money back.",
+		// A word between "can" and the verb hid this one (2026-12-11).
+		"Your landlord may fail to return your deposit with the required notice. You can then recover 3 times the amount kept without a legal right to it, plus reasonable attorney's fees.",
 	} {
 		if !flagged(s) {
 			t.Errorf("want a violation for %q", s)

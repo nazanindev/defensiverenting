@@ -215,7 +215,7 @@ var enRuleset = ruleset{
 	policeAlt:       regexp.MustCompile(`(?i)\b(legal aid|lawyer|write down|photos?|videos?|tenant (hotline|helpline|union)|311|keep (a )?records?|witness)`),
 	policeDanger:    regexp.MustCompile(`(?i)\b(in danger|unsafe right now|you are hurt|threatens? you with (harm|violence)|emergency)\b`),
 	award:           regexp.MustCompile(`(?i)\b(\d+ times|double|triple|twice) (the|your|a|that|what)\b|\bup to \$[\d,]+|\b(civil )?penalt(y|ies)\b|\bmoney (for your losses|the landlord must pay you)|\b(sue|lawsuit|small claims)\b[^.]{0,80}\b(money|\$[\d,]+|rent|deposit|damage)`),
-	awardToYou:      regexp.MustCompile(`(?i)\b(pay|pays|paid|owes?|award|give)s? you\b|\byou (can|may|could|might) (also )?(get|recover|collect|win|receive|be owed|sue)\b`),
+	awardToYou:      regexp.MustCompile(`(?i)\b(pay|pays|paid|owes?|award|give)s? you\b|\byou (can|may|could|might) ((also|then|still|later|only|now) )?(get|recover|collect|win|receive|be owed|sue)\b`),
 	awardWin:        regexp.MustCompile(`(?i)\b(if|when|only if) (you|the court|a court|a judge|the (agency|commission)) (win|wins|finds|rules|decides|orders)|\bwin (your|the) case\b`),
 	awardPaid:       regexp.MustCompile(`(?i)\b(landlord|they) (actually )?pays?\b|\bcollect(ing)? (the|this|that) money\b|\bget paid\b`),
 	inspectStep:     regexp.MustCompile(`(?i)\b(call|ask|request|report|contact|file a complaint with|complain to)\b(?:D\.C\.|[^.]){0,80}\b(inspect(or|ion)s?|code enforcement|code office|code department|building department|department of buildings|health department|housing code)\b`),
