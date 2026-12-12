@@ -6,7 +6,7 @@ How the loop works is in `docs/ADRs/ADR-037-page-loop.md`. How an agent runs it 
 
 ## 1. Write the topic's shape
 
-Who: Nazanin and a session.
+Who: a person and a session.
 
 A topic cannot run until its shape is filled. `bin/prod triage shape` lists every topic and the parts it is missing. As of 2026-12-11 only Breaking a Lease and Facing Eviction are filled.
 
@@ -41,7 +41,7 @@ Then the `page-loop` workflow with that output.
 
 ## 4. Read the pilot
 
-Who: Nazanin.
+Who: a person.
 
 Read the three pages in the authoring app at `/topics/<topic>`, as a renter would. The checks cannot see tone.
 
@@ -51,7 +51,7 @@ Read the three pages in the authoring app at `/topics/<topic>`, as a renter woul
 
 ## 5. Pass the pilot
 
-Who: Nazanin, on the topic's screen.
+Who: a person, on the topic's screen.
 
 No command passes a pilot. Until it is passed, a run outside the three pilot states is refused.
 
@@ -69,7 +69,7 @@ bin/prod triage loop <topic>
 
 ## 7. Sweep by hand
 
-Who: a session, then Nazanin.
+Who: a session, then a person.
 
 The checks match words. A person reads meaning.
 
@@ -77,17 +77,17 @@ The checks match words. A person reads meaning.
 - List what each fix took out. A fix that adds an answer to a full page merges or cuts to fit.
 - List each new statement that rests on a court ruling, with the limits the research agent reported.
 
-Nazanin looks at both lists.
+A person looks at both lists.
 
 ## 8. Clear the dashboard
 
-Who: Nazanin and her editor.
+Who: a person and the editor.
 
 A held page says what it needs: read a law, add a source, decide, or confirm quotes.
 
 ## 9. Publish
 
-Who: Nazanin.
+Who: a person.
 
 One step for every ready page, from the topic's screen.
 
@@ -99,6 +99,6 @@ Arkansas, Georgia, Mississippi and Tennessee run as their own batch with `-code-
 
 ## 11. Check the site copy
 
-Who: a session, then Nazanin.
+Who: a session, then a person.
 
 If the topic changed how guides work, the Editorial page says so. Its words are agreed before they change.
