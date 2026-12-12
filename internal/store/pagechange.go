@@ -363,7 +363,7 @@ func (pg *PG) ApplyChange(ctx context.Context, c Change) (ChangeResult, error) {
 				// or to do a to-do. The lines the topic says on every page
 				// are not the loop's to change.
 				if c.Check != CheckTodo && !strings.HasPrefix(c.Check, "intro-") {
-					return discardf("move %d: an intro move fixes a check on the intro (intro-days, intro-off-page, intro-long) or does a to-do", n+1)
+					return discardf("move %d: an intro move fixes a check on the intro (intro-missing, intro-days, intro-off-page, intro-long) or does a to-do", n+1)
 				}
 				body := strings.TrimSpace(m.Statement.BodyMD)
 				if body == "" {

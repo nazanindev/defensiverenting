@@ -107,6 +107,7 @@ var shapePartOf = map[string]string{
 	"title-pattern":        PartScope,
 	"title-not-question":   PartScope,
 	"intro-days":           PartScope,
+	"intro-missing":        PartScope,
 	"intro-off-page":       PartScope,
 	"intro-long":           PartScope,
 	"tip-missing":          PartTips,
@@ -1377,6 +1378,11 @@ func introFindings(in AuditInput) [][2]string {
 			}
 		}
 		return ns
+	}
+	if intro == "" {
+		// The page's own lines were cleared when the topic got its lines
+		// (decided 2026-12-12). The loop writes them page by page.
+		return [][2]string{{"intro-missing", "the page has no intro lines of its own: write them with an intro move, as the topic's intro rule says"}}
 	}
 	said := days(intro)
 	var want []string

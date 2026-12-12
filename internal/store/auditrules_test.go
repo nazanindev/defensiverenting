@@ -799,6 +799,7 @@ func TestIntroFindings(t *testing.T) {
 		{"names what left the page", "This page covers late fees and lockouts.", []AuditStatement{fee}, []string{"intro-off-page"}},
 		{"names what the page covers", "This page covers late fees and lockouts.", []AuditStatement{fee, {Key: "c", Body: "Your landlord cannot lock you out."}}, nil},
 		{"too long", strings.Repeat("word ", 61), []AuditStatement{fee}, []string{"intro-long"}},
+		{"no lines of its own", "  ", []AuditStatement{notice, fee}, []string{"intro-missing"}},
 	} {
 		if got := codes(c.intro, c.ss...); !slices.Equal(got, c.want) {
 			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
