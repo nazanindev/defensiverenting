@@ -113,7 +113,15 @@ func (s TopicShape) Missing() []string {
 // TopicShapes returns the shape of one topic, or of every topic when slug
 // is "".
 func (pg *PG) TopicShapes(ctx context.Context, slug string) ([]TopicShape, error) {
-	rows, err := pg.pool.Query(ctx, `
+	return topicShapes(ctx, pg.pool, slug)
+}
+
+// topicShapes reads through q. A caller that holds a transaction passes
+// it: a read on a second connection can wait behind a schema change that
+// is itself waiting for that transaction, and then neither moves (the
+// site was down for 13 minutes on 2026-12-12 this way).
+func topicShapes(ctx context.Context, q rowQuerier, slug string) ([]TopicShape, error) {
+	rows, err := q.Query(ctx, `
 		SELECT t.id, t.slug, t.name, t.stages,
 		       t.title_pattern, t.reader, t.intro_opens, t.intro_gives, t.covers, t.not_here,
 		       t.max_statements, t.max_words, t.max_statement_words, t.max_extras, t.city_more,
@@ -149,7 +157,7 @@ func (pg *PG) TopicShapes(ctx context.Context, slug string) ([]TopicShape, error
 
 	// The situations of every question, by concept slug.
 	situations := map[string][]ShapeSituation{}
-	srows, err := pg.pool.Query(ctx, `
+	srows, err := q.Query(ctx, `
 		SELECT c.slug, s.name, s.is_base
 		FROM concept_situations s JOIN concepts c ON c.id = s.concept_id
 		ORDER BY c.slug, s.position, s.name`)
@@ -170,7 +178,7 @@ func (pg *PG) TopicShapes(ctx context.Context, slug string) ([]TopicShape, error
 		return nil, err
 	}
 
-	qrows, err := pg.pool.Query(ctx, `
+	qrows, err := q.Query(ctx, `
 		SELECT q.topic_id, c.slug, c.question, q.role, q.stage, q.answer, q.never_cut
 		FROM topic_questions q JOIN concepts c ON c.id = q.concept_id
 		ORDER BY q.topic_id, q.position, c.slug`)
@@ -201,7 +209,7 @@ func (pg *PG) TopicShapes(ctx context.Context, slug string) ([]TopicShape, error
 		return nil, err
 	}
 
-	arows, err := pg.pool.Query(ctx, `
+	arows, err := q.Query(ctx, `
 		SELECT ta.topic_id, a.slug, a.kind, ta.use, a.body_md
 		FROM topic_advice ta JOIN advice a ON a.id = ta.advice_id
 		WHERE a.retired_at IS NULL

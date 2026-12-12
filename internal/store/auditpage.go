@@ -159,7 +159,7 @@ func (pg *PG) auditPage(ctx context.Context, q rowQuerier, pageID int64) (pageAu
 		in.Place = ""
 	}
 
-	shapes, err := pg.TopicShapes(ctx, out.Topic)
+	shapes, err := topicShapes(ctx, q, out.Topic)
 	if err != nil {
 		return out, err
 	}
