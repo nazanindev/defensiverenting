@@ -301,9 +301,15 @@ var moveRules = []moveRule{
 			g.rewrites = append(g.rewrites, rewrite{key: m.Key, before: cur.BodyMD})
 			return "", nil
 		}},
-	{LoopRule{StageFix, "A question the topic never cuts", "The topic's shape names questions a page keeps when it has them. The only statement on one is not removed, for any cap."},
+	{LoopRule{StageFix, "A question the topic never cuts", "The topic's shape names questions a page keeps when it has them. The only statement on one is not removed, for any cap. A to-do from a reader or a person may still take it out."},
 		[]string{MoveRemove},
 		func(g *gate, m Move, cur IngestStatementParams) (string, error) {
+			// The rule guards against the caps. A to-do is a reader's or a
+			// person's finding about this statement (Ohio's record
+			// statement only repeated the entry log tip), not a cut to fit.
+			if g.c.Check == CheckTodo {
+				return "", nil
+			}
 			// The special protections cap is met by merging. A protection
 			// is not cut to make room.
 			if g.c.Check == "over-special" {
