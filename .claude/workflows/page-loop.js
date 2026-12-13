@@ -201,7 +201,7 @@ const SECTION_ASKS = {
     "\"When your landlord can come in\" answers: how much notice do I get, for what reasons may my landlord come in, and what about an emergency?",
     "\"Can you say no\" answers: can I refuse an entry, and what can happen to me if I do?",
     "\"If your landlord comes in without notice\" answers: what can I do after an entry that broke the rules?",
-    "\"Your locks\" answers: can I change my locks, and what must I do if I change them?",
+    "\"Your locks\" answers: can I change my locks to keep my landlord out, and what must I do if I change them? A law that only helps a renter facing abuse from another person (a lock change the landlord must make, or a right to move out) does not answer it.",
   ],
   'repairs-and-habitability': [
     "A section fails when its statements are true but about something else. Example: under \"Ask in writing\", a statement that says a renter may hold back rent does not say how to ask for a repair.",
