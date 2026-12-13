@@ -864,3 +864,20 @@ func TestPageAuditEveryPageTipNeedsAHome(t *testing.T) {
 		t.Errorf("a statement the log tip fits: tip-missing = %d, want 1", got)
 	}
 }
+
+// A to-do that removes a statement may leave its question open. A removal
+// for a cap may not, and a to-do removal may add no other failure.
+func TestJudgeToDoRemovalMayOpenAGap(t *testing.T) {
+	gap := AuditFinding{Code: "gap", Detail: "no statement answers lock-change-rules"}
+	orphan := AuditFinding{Code: "tip-orphan", Detail: "a tip sits under no statement"}
+	rm := []Move{{Kind: MoveRemove, Key: "a"}}
+	if why := judge(Change{Check: CheckTodo, Moves: rm}, nil, []AuditFinding{gap}); why != "" {
+		t.Errorf("to-do removal that opens a gap discarded: %s", why)
+	}
+	if why := judge(Change{Check: CheckTodo, Moves: rm}, nil, []AuditFinding{gap, orphan}); why == "" {
+		t.Error("to-do removal that orphans a tip kept")
+	}
+	if why := judge(Change{Check: "over-statements", Moves: rm}, nil, []AuditFinding{gap}); why == "" {
+		t.Error("a cut for a cap that opens a gap kept")
+	}
+}

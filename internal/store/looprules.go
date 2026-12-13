@@ -434,6 +434,15 @@ func judge(c Change, before, after []AuditFinding) string {
 			return touched[f.Key] && (f.Code == "plainness" || f.Code == "voice") && strings.Contains(f.Detail, "reads too hard")
 		})
 	}
+	// A second exception. A to-do may ask for a statement to leave because
+	// it does not answer its question (a law on abuse under a question on
+	// locks). The question is then open, and the page says so with a gap.
+	// The search for the law, or the finding that there is none, follows:
+	// the no-law finding cannot be filed while the statement holds the
+	// question.
+	if c.Check == CheckTodo && removals(c) > 0 {
+		added = slices.DeleteFunc(added, func(f AuditFinding) bool { return f.Code == "gap" })
+	}
 	if len(added) > 0 {
 		return fmt.Sprintf("it would add %d failing check(s): %s", len(added), findingList(added))
 	}
@@ -460,7 +469,7 @@ func judge(c Change, before, after []AuditFinding) string {
 
 // judgeRules says what judge holds.
 var judgeRules = []LoopRule{
-	{StageJudge, "Nothing gets worse", "A change that adds a failing check anywhere on the page is discarded. One exception: taking a warning or a tip out of a statement may leave the rest reading too hard. The words that stay did not change, and the next change makes them plainer."},
+	{StageJudge, "Nothing gets worse", "A change that adds a failing check anywhere on the page is discarded. One exception: taking a warning or a tip out of a statement may leave the rest reading too hard. The words that stay did not change, and the next change makes them plainer. A second: a to-do that removes a statement may leave its question open, and the search for the law follows."},
 	{StageJudge, "The named check improves", "The check the change names must fail less than before. Fewer failures overall also counts, except for a removal."},
 	{StageJudge, "A cut lowers what its cap counts", "Over a cap by two, the page comes down one statement at a time. Each cut must lower the number that cap counts."},
 	{StageJudge, "A removal is judged on its cap alone", "Removing a statement also removes the failures on it. That is not a reason to keep the cut."},
