@@ -53,6 +53,10 @@ type QualityCitation struct {
 type QualityStatement struct {
 	Body      string
 	Citations []QualityCitation
+	// SiteWords marks the site's own fixed statement that two searches
+	// found nothing: it states no rule of law, so it needs no source for
+	// one.
+	SiteWords bool
 }
 
 // QualityInput is one page, as the checks see it.
@@ -214,7 +218,7 @@ func PageQualityChecks(in QualityInput) []QualityCheck {
 		for _, c := range s.Citations {
 			best = min(best, SourceTier(c.SourceKind))
 		}
-		if need := tierNeeded(claim); best > need && !sharedStatement(s.Citations) {
+		if need := tierNeeded(claim); best > need && !sharedStatement(s.Citations) && !s.SiteWords {
 			switch {
 			case claim == ClaimLegalRule && best == noTier:
 				add(n, "below-tier", SeverityRed, fmt.Sprintf("statement %d states a legal rule with no citation", n))

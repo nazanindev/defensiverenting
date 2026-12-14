@@ -258,6 +258,33 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 		add(AuditCoverage, "gap", 0, false, detail)
 	}
 
+	// Two searches found nothing that helps the renter with a question:
+	// the page says so in the site's own fixed statement (decided
+	// 2026-12-14). It stands only on that record.
+	stageOf := map[string]string{}
+	if in.Shape != nil {
+		for _, sq := range in.Shape.Questions {
+			stageOf[sq.Slug] = sq.Stage
+		}
+	}
+	for _, c := range in.Core {
+		words := NoLawStatements[c.Slug]
+		if words == "" {
+			continue
+		}
+		at := firstWithConcept(in.Statements, []string{c.Slug})
+		if at < 0 && in.NoLaw[c.Slug] && in.Guide[c.Slug] == "" {
+			add(AuditCoverage, "gap", 0, false,
+				fmt.Sprintf("two searches found nothing that helps the renter with %q (%s), and the page says nothing on it. Add the site's statement for it with an add move that names gap: concept %q, stage %q, one citation {\"kind\": \"editorial\"} with no quote, and exactly these words: %q", c.Question, c.Slug, c.Slug, stageOf[c.Slug], words))
+		}
+	}
+	for i, s := range in.Statements {
+		if noLawStatement(s) && (!in.NoLaw[s.Concept] || in.Guide[s.Concept] != "") {
+			add(AuditWarnings, "note-misplaced", i+1, false,
+				fmt.Sprintf("statement %d is the site's statement that two searches found nothing on %s, and no such record stands for this place: remove it", i+1, s.Concept))
+		}
+	}
+
 	page := voice.Page{Warns: map[string]bool{}, Tips: map[string]bool{}, Plain: in.Plain}
 	for _, n := range in.Notes {
 		if n.Kind == "tip" {
@@ -271,7 +298,7 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 	// audit says which warning is missing.
 	q := QualityInput{Language: in.Language, PageKind: in.PageKind, Warns: page.Warns}
 	for _, s := range in.Statements {
-		q.Statements = append(q.Statements, QualityStatement{Body: s.Body, Citations: s.Citations})
+		q.Statements = append(q.Statements, QualityStatement{Body: s.Body, Citations: s.Citations, SiteWords: noLawStatement(s)})
 	}
 	// A statement may rest on the state's own guide where two searches
 	// found no law (2026-12-09). The site's note that no law was found sits
@@ -1122,7 +1149,33 @@ func sharedWording(s AuditStatement) string {
 	if sharedStatement(s.Citations) && payAndBenefitsRe.MatchString(s.Body) {
 		return payAndBenefits
 	}
+	if noLawStatement(s) {
+		return NoLawStatements[s.Concept]
+	}
 	return ""
+}
+
+// NoLawStatements is the site's own statement for a question where two
+// searches found no law, no ruling and no guide that helps the renter
+// (decided 2026-12-14). It reads the same on every page. It says what was
+// looked for, that nothing would protect the renter, and what record to
+// keep. It tells the renter where they stand, not what to do.
+var NoLawStatements = map[string]string{
+	"lock-change-rules": "We found no law or court ruling that says you can change your locks to keep your landlord out. If you change them and your landlord takes you to court, we know of nothing that would protect you. A good record of each entry without notice helps you whatever you decide.",
+}
+
+// noLawStatement says the statement is the site's own for its question: it
+// is tagged with a question that has one, and it cites only the site.
+func noLawStatement(s AuditStatement) bool {
+	if NoLawStatements[s.Concept] == "" || len(s.Citations) == 0 {
+		return false
+	}
+	for _, c := range s.Citations {
+		if c.SourceKind != "editorial" {
+			return false
+		}
+	}
+	return true
 }
 
 // SharedWording is sharedWording for a statement as a save carries it: the
@@ -1130,6 +1183,11 @@ func sharedWording(s AuditStatement) string {
 func SharedWording(body string) string {
 	if payAndBenefitsRe.MatchString(body) {
 		return payAndBenefits
+	}
+	for _, words := range NoLawStatements {
+		if strings.HasPrefix(strings.TrimSpace(body), words[:40]) {
+			return words
+		}
 	}
 	return ""
 }

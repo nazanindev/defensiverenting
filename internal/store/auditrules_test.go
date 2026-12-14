@@ -601,7 +601,6 @@ func TestPageAuditOweNoteSitsWhereThePageSaysOwe(t *testing.T) {
 	}
 }
 
-
 // What a page needs from a person: the hold's own label, a question for a
 // stuck page, a person's read for a set-aside state, and a live page that
 // fails leads them all. A page the loop is working, or a ready one, needs
@@ -1018,5 +1017,49 @@ func TestPageAuditLeaveWarningOutsideItsSection(t *testing.T) {
 	in.Notes = []AuditNote{{Slug: "leave-risk-owe", Kind: "page_note", Warns: "owe", StatementKey: "a"}}
 	if got := codes(); got["warning-missing"] != 0 || got["warning-in-statement"] != 0 || got["note-misplaced"] != 0 {
 		t.Errorf("the note under the statement: %v", got)
+	}
+}
+
+// Two searches found nothing on locks: the page carries the site's own
+// statement, in its fixed words, and only on that record.
+func TestPageAuditNoLawStatement(t *testing.T) {
+	shape := &TopicShape{
+		Questions: []ShapeQuestion{{Slug: "lock-change-rules", Question: "Can I change the locks on my home?", Stage: "Your locks"}},
+		Advice:    []ShapeAdvice{{Slug: "change-locks-risk", Kind: "page_note", Use: "where_it_fits"}},
+	}
+	shape.Size.MaxStatements, shape.Size.MaxWords, shape.Size.MaxStatementWords, shape.Size.MaxExtras = 12, 650, 75, 3
+	in := AuditInput{
+		Language: "en", PageKind: "situation", Shape: shape, Stages: []string{"Your locks"}, Title: "Can my landlord come in without notice?",
+		Core:  []AuditConcept{{Slug: "lock-change-rules", Question: "Can I change the locks on my home?"}},
+		NoLaw: map[string]bool{"lock-change-rules": true},
+	}
+	find := func(code string) []AuditFinding {
+		var out []AuditFinding
+		for _, f := range PageAuditChecks(in) {
+			if f.Code == code && !f.Hint {
+				out = append(out, f)
+			}
+		}
+		return out
+	}
+	if got := find("gap"); len(got) != 1 || !strings.Contains(got[0].Detail, NoLawStatements["lock-change-rules"][:40]) {
+		t.Fatalf("no statement: gap = %+v, want the site's words", got)
+	}
+	site := []QualityCitation{{SourceKind: "editorial", URL: "/editorial"}}
+	in.Statements = []AuditStatement{{Key: "a", Concept: "lock-change-rules", Stage: "Your locks", Body: NoLawStatements["lock-change-rules"], Citations: site}}
+	in.Notes = []AuditNote{{Slug: "change-locks-risk", Kind: "page_note", StatementKey: "a"}}
+	for _, f := range PageAuditChecks(in) {
+		if !f.Hint {
+			t.Errorf("the site's statement with its warning: %s: %s", f.Code, f.Detail)
+		}
+	}
+	in.Statements[0].Body = "We found no law or court ruling that says you can change your locks to keep your landlord out. Ask a lawyer."
+	if got := find("shared-wording"); len(got) != 1 {
+		t.Errorf("other words: shared-wording = %+v, want 1", got)
+	}
+	in.Statements[0].Body = NoLawStatements["lock-change-rules"]
+	in.NoLaw = nil
+	if got := find("note-misplaced"); len(got) != 1 {
+		t.Errorf("no record: note-misplaced = %+v, want 1", got)
 	}
 }
