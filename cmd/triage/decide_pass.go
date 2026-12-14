@@ -221,6 +221,17 @@ func passVerdict(ctx context.Context, d passDecision, it passItem, check draftin
 	}
 	passage := strings.TrimSpace(d.Passage)
 	if passage == "" {
+		// A statement that cites only the site has no source text and so
+		// no passage: the editorial citation is the backing.
+		siteOnly := len(it.Citations) > 0 && strings.TrimSpace(d.SourceURL) == editorialURL
+		for _, c := range it.Citations {
+			if c.URL != editorialURL {
+				siteOnly = false
+			}
+		}
+		if siteOnly {
+			return ""
+		}
 		return "pass without the passage that supports the claim; left"
 	}
 	// The cap keeps a reader from pasting a document back. A passage that
