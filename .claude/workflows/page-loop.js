@@ -235,7 +235,7 @@ Its "sections" lists each section's heading, the questions the topic puts under 
 
 Another reader has already checked every statement against its source. Do not check sources. Read each section the way a renter would who came with the question in its heading, and give one verdict for it.
 
-A section passes when a renter who reads it learns the answer to its heading and to the questions listed under it. The answer comes first in the section. An answer can be yes, no, when, how, or that the law does not say: a "No law found." note under the section's first statement is an answer.
+A section passes when a renter who reads it learns the answer to its heading and to the questions listed under it. The answer comes first in the section. An answer can be yes, no, when, how, or that the law does not say: a "No law found." note is an answer only together with the statement it sits under. That statement must itself help the renter this page is for with the section's question: read it as that renter and ask what they learn about the question. A statement on another subject fails the section, note or no note. Example: under "Your locks" on a page for a renter whose landlord comes in without notice, a list of the renter's duties, or a line that the landlord may not harass the renter, says nothing about changing the locks, and the section fails. The fix is then to remove the statement and its note, not to reword it.
 ${sectionAsks}
 A section with one statement can pass. Do not fail a section for style, length, or for leaving out detail the heading does not ask for. If a renter would learn the answer, pass it.
 
