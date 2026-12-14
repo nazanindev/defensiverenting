@@ -1038,6 +1038,16 @@ func TestPageLoop_agentToDoClosesWithNoMove(t *testing.T) {
 	if got := bodies(t, pg, page); len(got) != 3 || got[0] != loopLocked {
 		t.Errorf("page = %q; closing a to-do changes nothing on the page", got)
 	}
+	// A page to-do the loop filed closes the same way.
+	flag, _, err := pg.FilePageFlag(ctx, page, store.PageFlagTodo, "Say what a guide says on locks.", nil, store.ActorPageLoop)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err = pg.ApplyChange(ctx, store.Change{PlaybookID: page, Check: store.CheckTodo, ResolvesFlags: []int64{flag},
+		By: store.ActorPageLoop, Session: "test-run", Role: store.RoleResearch, Why: "The page now says it."})
+	if err != nil || !res.Kept {
+		t.Fatalf("page to-do: kept=%v why=%q err=%v", res.Kept, res.Why, err)
+	}
 }
 
 // The states whose code only a person can read are set aside. A run takes

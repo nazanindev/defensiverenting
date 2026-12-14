@@ -173,7 +173,7 @@ func (pg *PG) ApplyChange(ctx context.Context, c Change) (ChangeResult, error) {
 	c.By, c.Check, c.CheckKey = strings.TrimSpace(c.By), strings.TrimSpace(c.Check), normKey(c.CheckKey)
 	// A to-do an agent filed can be closed with no move when the page
 	// already does what it asks.
-	closing := len(c.Moves) == 0 && c.Check == CheckTodo && len(c.Resolves) > 0 && len(c.ResolvesFlags) == 0
+	closing := len(c.Moves) == 0 && c.Check == CheckTodo && len(c.Resolves)+len(c.ResolvesFlags) > 0
 
 	// Stage one: who is asking. Nothing has been read yet.
 	for _, r := range whoRules {
@@ -401,6 +401,25 @@ func (pg *PG) ApplyChange(ctx context.Context, c Change) (ChangeResult, error) {
 			}
 			rows.Close()
 			if err := rows.Err(); err != nil {
+				return err
+			}
+			// Page to-dos too: one a person filed waits for a person.
+			frows, err := tx.Query(ctx, `SELECT filed_by FROM page_flags WHERE id = ANY($1)`, c.ResolvesFlags)
+			if err != nil {
+				return err
+			}
+			for frows.Next() {
+				var by string
+				if err := frows.Scan(&by); err != nil {
+					frows.Close()
+					return err
+				}
+				if (PageFlag{FiledBy: by}).FiledByPerson() {
+					byPerson = append(byPerson, by)
+				}
+			}
+			frows.Close()
+			if err := frows.Err(); err != nil {
 				return err
 			}
 			if len(byPerson) > 0 {

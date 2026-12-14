@@ -298,6 +298,15 @@ func (pg *PG) checkNoLaw(ctx context.Context, playbookID int64, token, concept, 
 		if err != nil {
 			return false, err
 		}
+		// A search made again that finds nothing takes back what an
+		// earlier one recorded as found: the question is then closed by
+		// the bare record.
+		if _, err := pg.pool.Exec(ctx, `
+			DELETE FROM guide_answers g USING jurisdictions j, concepts c
+			WHERE g.jurisdiction_id = j.id AND g.concept_id = c.id AND g.kind = 'near'
+			  AND j.slug = $1 AND c.slug = $2`, place, concept); err != nil {
+			return false, err
+		}
 		if err := pg.FileCoverageRecord(ctx, FileCoverageParams{
 			JurisdictionSlug: place, ConceptSlug: concept,
 			SourcesChecked: cleanList(append(slices.Clone(first), searched...)),
