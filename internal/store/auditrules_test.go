@@ -522,13 +522,15 @@ func TestPageAuditSpecialStatementMayRunLong(t *testing.T) {
 	}
 }
 
-// A rule that rests on a court ruling alone says a court said it. A worked
-// example, a ruling beside a statute, and a ruling cited because it quotes
-// the statute are left alone.
+// A rule whose strongest source is a court ruling says a court said it, with
+// or without a legal aid page beside the ruling. A worked example, a ruling
+// beside a statute, and a ruling cited because it quotes the statute are left
+// alone.
 func TestPageAuditRulingSaysSo(t *testing.T) {
 	ruling := []QualityCitation{{SourceKind: "court_ruling", URL: "https://cases.example.gov/1", Locator: "74 N.J. 446 (1977)", Quote: "the landlord must make reasonable efforts to re-let", Checked: true}}
 	law := QualityCitation{SourceKind: "statute", URL: "https://law.example.gov/1", Locator: "§ 1", Quote: "the landlord shall re-let", Checked: true}
 	via := []QualityCitation{{SourceKind: "court_ruling", URL: "https://cases.example.gov/2", Locator: "quoting IC 32-31-3-12(a)", Quote: "the landlord shall return the deposit", Checked: true}}
+	aid := QualityCitation{SourceKind: "nonprofit", URL: "https://legalaid.example.org/1", Locator: "You Leave", Quote: "the law requires the landlord to make a reasonable effort", Checked: true}
 	in := AuditInput{
 		Language: "en", PageKind: "situation",
 		Statements: []AuditStatement{
@@ -538,6 +540,9 @@ func TestPageAuditRulingSaysSo(t *testing.T) {
 			{Key: "d", Body: "Your landlord must try to rent the home again soon.", Citations: append(slices.Clone(ruling), law)},
 			{Key: "e", Body: "Your landlord must return your deposit.", Citations: via},
 			{Key: "f", Body: "Say you leave 6 months early at $1,000 a month. You may owe about $2,000.", Citations: ruling},
+			{Key: "g", Body: "Your landlord must make a reasonable effort to find a new renter.", Citations: append(slices.Clone(ruling), aid)},
+			{Key: "h", Body: "Your landlord must return what is left of your deposit.", Citations: append(slices.Clone(via), aid)},
+			{Key: "i", Body: "Your landlord must return your deposit less what you owe.", Citations: append(slices.Clone(via), ruling...)},
 		},
 		Notes: []AuditNote{{Slug: "money-example", Kind: "tip", StatementKey: "f"}},
 	}
@@ -547,8 +552,8 @@ func TestPageAuditRulingSaysSo(t *testing.T) {
 			at = append(at, f.Stmt)
 		}
 	}
-	if !slices.Equal(at, []int{1}) {
-		t.Fatalf("ruling-unsaid on statements %v, want only 1", at)
+	if !slices.Equal(at, []int{1, 7}) {
+		t.Fatalf("ruling-unsaid on statements %v, want 1 and 7", at)
 	}
 }
 
