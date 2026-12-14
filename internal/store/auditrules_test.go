@@ -881,3 +881,72 @@ func TestJudgeToDoRemovalMayOpenAGap(t *testing.T) {
 		t.Error("a cut for a cap that opens a gap kept")
 	}
 }
+
+// A section that sends the renter to court gives a step short of court
+// first. Where two searches found none, a tip in the section stands in.
+func TestPageAuditCourtFirst(t *testing.T) {
+	shape := &TopicShape{Questions: []ShapeQuestion{{Slug: "entry-penalties", Stage: "After"}}}
+	stat := []QualityCitation{{SourceKind: "statute"}}
+	sue := AuditStatement{Key: "s", Stage: "After", Concept: "entry-penalties", Citations: stat,
+		Body: "If you win in court, you can get up to $2,000. You can sue in small claims court."}
+	step := AuditStatement{Key: "w", Stage: "After", Concept: "records-and-evidence", Citations: stat,
+		Body: "Send your landlord a letter that asks them to follow the entry rules. Keep a copy."}
+	count := func(in AuditInput) int {
+		in.Language, in.PageKind, in.Shape = "en", "situation", shape
+		n := 0
+		for _, f := range PageAuditChecks(in) {
+			if f.Code == "court-first" {
+				n++
+			}
+		}
+		return n
+	}
+	if got := count(AuditInput{Statements: []AuditStatement{sue}}); got != 1 {
+		t.Errorf("court with no step first: court-first = %d, want 1", got)
+	}
+	if got := count(AuditInput{Statements: []AuditStatement{step, sue}}); got != 0 {
+		t.Errorf("a letter, then court: court-first = %d, want 0", got)
+	}
+	if got := count(AuditInput{Statements: []AuditStatement{sue, step}}); got != 1 {
+		t.Errorf("court, then a letter: court-first = %d, want 1", got)
+	}
+	tip := []AuditNote{{Slug: "entry-log", Kind: "tip", StatementKey: "s"}}
+	if got := count(AuditInput{Statements: []AuditStatement{sue}, Notes: tip}); got != 1 {
+		t.Errorf("a tip with no search on record: court-first = %d, want 1", got)
+	}
+	none := map[string]bool{"entry-penalties": true}
+	if got := count(AuditInput{Statements: []AuditStatement{sue}, Notes: tip, NoStep: none}); got != 0 {
+		t.Errorf("two searches found no step and a tip stands in: court-first = %d, want 0", got)
+	}
+	if got := count(AuditInput{Statements: []AuditStatement{sue}, NoStep: none}); got != 1 {
+		t.Errorf("no step found and no tip: court-first = %d, want 1", got)
+	}
+}
+
+// A statement that cites a statute does not name a guide as the speaker.
+func TestPageAuditGuideNamed(t *testing.T) {
+	count := func(body string, kinds ...string) int {
+		var cs []QualityCitation
+		for _, k := range kinds {
+			cs = append(cs, QualityCitation{SourceKind: k})
+		}
+		n := 0
+		for _, f := range PageAuditChecks(AuditInput{Language: "en", PageKind: "situation",
+			Statements: []AuditStatement{{Key: "a", Body: body, Citations: cs}}}) {
+			if f.Code == "guide-named" {
+				n++
+			}
+		}
+		return n
+	}
+	said := "A Santa Clara County court guide says you have no right to refuse an entry."
+	if got := count(said, "statute", "gov_guidance"); got != 1 {
+		t.Errorf("guide named beside a statute: %d, want 1", got)
+	}
+	if got := count(said, "gov_guidance"); got != 0 {
+		t.Errorf("guide named, guide alone: %d, want 0", got)
+	}
+	if got := count("You have no right to refuse an entry that follows the rules.", "statute", "gov_guidance"); got != 0 {
+		t.Errorf("no guide named: %d, want 0", got)
+	}
+}

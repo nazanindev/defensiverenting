@@ -971,7 +971,7 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 				}
 			}
 			switch {
-			case first > 0 && !acts && in.NoStep[q.Slug]:
+			case first > 0 && !acts && in.NoStep[q.Slug] && stepFromLaw[q.Slug]:
 				add(AuditActionable, "section-no-step", first, false,
 					fmt.Sprintf("the section %q gives no step, and two searches found the law sets none. Say so in statement %d with a words move that adds this sentence at the end and changes nothing else: %q", q.Stage, first, NoStepSentence))
 			case first > 0 && !acts && stepFromLaw[q.Slug]:
@@ -981,6 +981,73 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 				add(AuditActionable, "section-no-step", first, false,
 					fmt.Sprintf("the section %q tells the renter nothing to do: no statement in it gives a step and none carries a tip. Add the step the law gives (who to tell, what to send, by when), from a source. If the law gives none, attach a tip that fits statement %d", q.Stage, first))
 			}
+		}
+	}
+	// A section that sends the renter to court gives a step short of court
+	// first (decided 2026-12-13): write to the landlord, complain to an
+	// office. A page that goes straight to "you can sue" skips what most
+	// renters do first. The step comes from a source. Where two searches
+	// found none, a tip in the section stands in.
+	if sh := in.Shape; sh != nil {
+		tipIn := map[string]bool{}
+		stageOf := map[string]string{}
+		for _, s := range in.Statements {
+			stageOf[s.Key] = s.Stage
+		}
+		for _, n := range in.Notes {
+			if n.Kind == "tip" && n.StatementKey != "" {
+				tipIn[stageOf[n.StatementKey]] = true
+			}
+		}
+		seen := map[string]bool{}
+		for _, q := range sh.Questions {
+			if !stepBeforeCourt[q.Slug] || q.Stage == "" || seen[q.Stage] {
+				continue
+			}
+			seen[q.Stage] = true
+			stepped := false
+			for i, s := range in.Statements {
+				if s.Stage != q.Stage || sharedStatement(s.Citations) {
+					continue
+				}
+				if beforeCourtRe.MatchString(s.Body) {
+					stepped = true
+				}
+				if !sueRe.MatchString(s.Body) || stepped {
+					continue
+				}
+				if in.NoStep[q.Slug] {
+					if !tipIn[q.Stage] {
+						add(AuditActionable, "court-first", i+1, false,
+							fmt.Sprintf("the section %q sends the renter to court, and two searches found no step to take first. Attach a tip that fits statement %d, so the renter has something to do before court", q.Stage, i+1))
+					}
+					break
+				}
+				add(AuditActionable, "court-first", i+1, false,
+					fmt.Sprintf("the section %q tells the renter to go to court in statement %d and gives no step to take first. Add a statement before it with the step a source gives: writing to the landlord, a notice, a complaint to an office. The state's own guide for renters is a source for this. If no statute and no state guide gives one, propose that finding with loop nostep for %s; a second search confirms it", q.Stage, i+1, q.Slug))
+				break
+			}
+		}
+	}
+	// A statement that cites a statute speaks as the law (decided
+	// 2026-12-13). Naming a guide as the one speaking ("A county court
+	// guide says") makes the rule read as someone's opinion. A statement
+	// that rests on a guide alone names it, under the no-law note.
+	underNoLaw := map[string]bool{}
+	for _, n := range in.Notes {
+		if strings.HasPrefix(n.Slug, "no-law-") {
+			underNoLaw[n.StatementKey] = true
+		}
+	}
+	for i, s := range in.Statements {
+		if sharedStatement(s.Citations) || underNoLaw[s.Key] || !guideSaysRe.MatchString(s.Body) {
+			continue
+		}
+		if slices.ContainsFunc(s.Citations, func(c QualityCitation) bool {
+			return c.SourceKind == "statute" || c.SourceKind == "regulation"
+		}) {
+			add(AuditSources, "guide-named", i+1, false,
+				fmt.Sprintf("statement %d cites a statute and says a guide says it. Say the rule as the law's, with a words move that takes out the words naming the guide and changes nothing else. Put what the statute says first", i+1))
 		}
 	}
 	// The caps gate plain-layout topics already (finished group). On other
@@ -1192,6 +1259,23 @@ const NoStepSentence = "The law does not set a notice you must give or a time yo
 // stepFromLaw is the questions whose section needs a step in a statement:
 // a tip under one is not enough.
 var stepFromLaw = map[string]bool{"constructive-eviction": true}
+
+// stepBeforeCourt is the questions whose section may send the renter to
+// court only after a step short of court.
+var stepBeforeCourt = map[string]bool{"entry-penalties": true}
+
+// NeedsStepSearch says a "no step" finding can be proposed for the question.
+func NeedsStepSearch(concept string) bool { return stepFromLaw[concept] || stepBeforeCourt[concept] }
+
+// sueRe is a statement sending the renter to court.
+var sueRe = regexp.MustCompile(`(?i)\byou (can|may|could) (then |also )?(sue|take (your|the) landlord to court|file (a|an) (case|lawsuit|claim|suit))\b|\bsue (your|the) landlord\b|\bsmall claims\b|\bif you win in court\b|\byou (can|may|could) (then |also )?(ask|go to) (a |the )?(court|judge)\b`)
+
+// beforeCourtRe is a step short of court: the renter writes, tells, asks
+// or complains.
+var beforeCourtRe = regexp.MustCompile(`(?i)\b(write|send|give|tell|ask|talk to|call|email|notify) (to )?(your|the) landlord\b|\b(a|your) (letter|written (notice|objection|request|complaint))\b|\bin writing\b|\b(complain|report (it|this|the)|file a complaint)\b`)
+
+// guideSaysRe is a statement that names a guide as the one speaking.
+var guideSaysRe = regexp.MustCompile(`(?i)\b(guide|handout|handbook|booklet|brochure|pamphlet|fact sheet)\b[^.]{0,30}\b(says?|explains?|states?)\b`)
 
 // noLawNotes is the site's note for each question, by concept, that a page
 // carries when no law answers the question directly.

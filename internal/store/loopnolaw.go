@@ -121,8 +121,8 @@ func (pg *PG) ProposeNoStep(ctx context.Context, playbookID int64, token, concep
 	if len(searched) == 0 {
 		return errors.New("name every place you searched, with -searched")
 	}
-	if !stepFromLaw[concept] {
-		return fmt.Errorf("%q is not a question whose section needs a step from the law", concept)
+	if !NeedsStepSearch(concept) {
+		return fmt.Errorf("%q is not a question whose section needs a step from a source", concept)
 	}
 	_, state, err := pg.pagePlace(ctx, playbookID)
 	if err != nil {
@@ -135,7 +135,7 @@ func (pg *PG) ProposeNoStep(ctx context.Context, playbookID int64, token, concep
 	if err != nil {
 		return err
 	}
-	if !slices.ContainsFunc(pa.Findings, func(f AuditFinding) bool { return f.Code == "section-no-step" && !f.Hint }) {
+	if !slices.ContainsFunc(pa.Findings, func(f AuditFinding) bool { return (f.Code == "section-no-step" || f.Code == "court-first") && !f.Hint }) {
 		return errors.New("this page does not fail the step check")
 	}
 	_, err = pg.pool.Exec(ctx, `

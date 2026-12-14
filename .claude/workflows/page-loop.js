@@ -112,6 +112,7 @@ A source backs an answer only if it is about renting a home. A case about a comm
 The same goes for a statement that already answers a must question and cites only a state guide or a legal aid page (it fails below-tier or nonprofit-alone): look for the law first. If you find a statute or a ruling on a rented home, bring it with a claim move. If you find none, do not remove the statement and do not record the page as stuck: propose the same finding for its question with loop nolaw and list the slug in "nolaw". Where the second search agrees, the statement stays and the check names the note to attach under it.
 
 When the page fails section-no-step on the section about when a renter may leave, look for the step the law sets and add it from a source. If the law lets the renter act and sets no step (no notice, nothing to send, no time for the landlord), do not record the page as stuck. Propose the finding: ${cmd} loop nostep ${p.page} -token ${p.research} -concept <slug> -searched "<every place you searched; separated by semicolons>". List the slug in "nostep". Another agent searches again before the page may say so.
+When the page fails court-first, a section sends the renter to court and gives no step to take first. Look for that step in the statutes and in the guide the state itself publishes for renters (writing to the landlord, a notice, a complaint to an office), and add it as a statement before the one about court, citing the source. A guide's step is cited as government guidance and says only what the guide says. If no statute and no state guide gives one, propose the finding with the same loop nostep command and list the slug in "nostep".
 A to-do filed by an agent (the reader) that the page already does can be closed with no move: a change with "check": "todo", "resolves": [id], no moves, and "why" saying how the page already does it. A person's to-do is never closed that way.
 A statement is removed only to bring the page under a cap, one per change, and never to make room for a new one. Your two tries at a page move are your own; the fixer's do not count against you.
 
@@ -143,7 +144,7 @@ Topic: ${topic}. Place: ${p.place}. Page id: ${p.page}.
 Questions, by concept slug: ${slugs.join(', ')}. Their wording is in: ${cmd} shape ${topic} -json
 ${scope}
 
-For each question, the law of ${p.place} lets a person renting a home act (for example, move out of an unfit home). Find out whether the law sets a step for it: a notice the renter must give, something to send, a time the landlord gets, a form. Search the statutes, the state's rules and the court opinions on rented homes yourself, following the citation-research skill. You are not told what anyone else found, and you do not look at the page or its history. A source about a commercial lease or farm land does not count.
+For each question, the law of ${p.place} lets a person renting a home act (for example, move out of an unfit home, or sue a landlord who comes in without notice). Find out whether a step comes first: a notice the renter must give, something to send, a time the landlord gets, a form. For a question about suing the landlord, a step the state's own guide for renters gives before court (write to the landlord, complain to an office) counts as a step, and so the answer is "found". Search the statutes, the state's rules, the state's own guide for renters and the court opinions on rented homes yourself, following the citation-research skill. You are not told what anyone else found, and you do not look at the page or its history. A source about a commercial lease or farm land does not count.
 
 Then, for each question:
 - The law sets no step: ${cmd} loop nolaw-check ${p.page} -token ${p.checker} -concept <slug> -result none -searched "<every place you searched; separated by semicolons>"
@@ -272,7 +273,7 @@ async function afterResearch(p, prev) {
   const near = (prev.check && prev.check.guide) || []
   const none = (prev.check && prev.check.none) || []
   if (noStep.length) {
-    const left = `A second search agreed that the law sets no step for ${noStep.join(', ')}. The step check on the page now gives the sentence to add and the statement to add it to: do that with a words move that names section-no-step and changes nothing else. Then finish the page as usual.`
+    const left = `A second search agreed that the law sets no step for ${noStep.join(', ')}. The check on the page now says what to do. For section-no-step it gives the sentence to add and the statement to add it to: do that with a words move that names section-no-step and changes nothing else. For court-first it asks for a tip in the section: attach the tip that fits with a tip move that names court-first. Then finish the page as usual.`
     const r = await agent(research(p, { left }), { label: `no step ${p.place}`, phase: 'Research', schema: RESULT })
     return { ...prev, stepCheck, research: r }
   }
