@@ -301,6 +301,14 @@ var moveRules = []moveRule{
 			g.rewrites = append(g.rewrites, rewrite{key: m.Key, before: cur.BodyMD})
 			return "", nil
 		}},
+	{LoopRule{StageFix, "A step before court is added, not worded away", "A section that sends the renter to court and gives no step first is fixed by adding the step, or by a tip once two searches found none. The statement about court keeps its words: taking the court out of it hides what the renter must do."},
+		[]string{MoveWords, MoveRemove, MoveMerge, MoveLabel},
+		func(g *gate, m Move, cur IngestStatementParams) (string, error) {
+			if g.c.Check == "court-first" {
+				return "court-first is fixed by adding the step a source gives before the statement about court, or by a tip after two searches found none. Do not change or remove the statement about court", nil
+			}
+			return "", nil
+		}},
 	{LoopRule{StageFix, "A question the topic never cuts", "The topic's shape names questions a page keeps when it has them. The only statement on one is not removed, for any cap. A to-do from a reader or a person may still take it out."},
 		[]string{MoveRemove},
 		func(g *gate, m Move, cur IngestStatementParams) (string, error) {
