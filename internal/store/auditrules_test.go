@@ -338,7 +338,7 @@ func TestPageAuditGuideWhereNoLaw(t *testing.T) {
 
 // Where no law answers a question directly, the page carries the site's
 // note for that question: under the statement on what the law does give,
-// or at the top when the page has none.
+// and no note when the page has none.
 func TestPageAuditNoLawNotes(t *testing.T) {
 	shape := &TopicShape{Advice: []ShapeAdvice{
 		{Slug: "no-law-unsafe-home", Kind: "page_note", Use: "where_it_fits"},
@@ -355,18 +355,19 @@ func TestPageAuditNoLawNotes(t *testing.T) {
 		}
 		return got
 	}
-	// Nothing near: the record is filed and the note goes at the top.
+	// Nothing near: the record is filed and the page carries no note. A
+	// "no law found" note sits only under a statement.
 	none := AuditInput{
 		Language: "en", PageKind: "situation", Shape: shape,
 		NoLaw:      map[string]bool{"duty-to-mitigate": true},
 		Statements: []AuditStatement{{Key: "a", Concept: "deposit-return-deadline", Body: "Your landlord must return your deposit.", Citations: law}},
 	}
-	if got := count(none); got["tip-missing"] != 1 {
+	if got := count(none); got["tip-missing"] != 0 || got["note-misplaced"] != 0 {
 		t.Fatalf("a no-law record and no note: %v", got)
 	}
 	none.Notes = []AuditNote{{Slug: "no-law-new-renter", Kind: "page_note"}}
-	if got := count(none); got["tip-missing"] != 0 || got["note-misplaced"] != 0 {
-		t.Errorf("the note at the top: %v", got)
+	if got := count(none); got["note-misplaced"] != 1 {
+		t.Errorf("the note at the top with no statement: %v", got)
 	}
 	none.Notes[0].StatementKey = "a"
 	if got := count(none); got["note-misplaced"] != 1 {
@@ -733,13 +734,13 @@ func TestPageAuditEntryWarnings(t *testing.T) {
 	if got := find(in, "tip-misplaced"); len(got) != 1 {
 		t.Errorf("lock warning under the statement on saying no: tip-misplaced = %+v, want 1", got)
 	}
-	// No law found on locks: the note and the warning both sit at the top.
+	// No law found on locks: the warning sits at the top, and the page
+	// carries no "no law found" note, which sits only under a statement.
 	nolaw := in
 	nolaw.Statements = in.Statements[:1]
 	nolaw.NoLaw = map[string]bool{"lock-change-rules": true}
 	nolaw.Notes = []AuditNote{
 		{Slug: "refuse-entry-risk", Kind: "page_note", StatementKey: "a"},
-		{Slug: "no-law-locks", Kind: "page_note"},
 	}
 	got := find(nolaw, "tip-missing")
 	if len(got) != 1 || got[0].Stmt != 0 || !strings.Contains(got[0].Detail, "change-locks-risk") {
@@ -748,8 +749,12 @@ func TestPageAuditEntryWarnings(t *testing.T) {
 	nolaw.Notes = append(nolaw.Notes, AuditNote{Slug: "change-locks-risk", Kind: "page_note"})
 	for _, code := range []string{"tip-missing", "tip-misplaced", "note-orphan", "note-misplaced"} {
 		if got := find(nolaw, code); len(got) != 0 {
-			t.Errorf("no law on locks, note and warning at the top: %s = %+v, want none", code, got)
+			t.Errorf("no law on locks, warning at the top: %s = %+v, want none", code, got)
 		}
+	}
+	nolaw.Notes = append(nolaw.Notes, AuditNote{Slug: "no-law-locks", Kind: "page_note"})
+	if got := find(nolaw, "note-misplaced"); len(got) != 1 {
+		t.Errorf("no law on locks, the note with no statement: note-misplaced = %+v, want 1", got)
 	}
 }
 

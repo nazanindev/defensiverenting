@@ -398,12 +398,12 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 		}
 		switch {
 		case in.NoLaw[concept] && i < 0:
-			if !noteOn[slug] {
-				add(AuditWarnings, "tip-missing", 0, false,
-					fmt.Sprintf("two searches found no law for %s and the page says nothing on it: attach %q at the top of the page (a tip move with no key)", concept, slug))
-			} else if noteKey[slug] != "" {
+			// A "no law found" note tells the reader about a statement. With
+			// no statement on the question the page carries no note: the
+			// record alone answers the gap (decided 2026-12-13).
+			if noteOn[slug] {
 				add(AuditWarnings, "note-misplaced", 0, false,
-					fmt.Sprintf("the note %q goes at the top of the page: no statement here answers %s", slug, concept))
+					fmt.Sprintf("the page carries %q and no statement here answers %s: remove it. A \"no law found\" note sits only under a statement", slug, concept))
 			}
 		case in.Guide[concept] != "" && onLaw:
 			if !noteOn[slug] {
@@ -742,11 +742,11 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 					add(AuditWarnings, "tip-missing", i+1, false,
 						fmt.Sprintf("statement %d names %s and the page does not carry %q: attach it under statement %d", i+1, tipRules[a.Slug].what, a.Slug, i+1))
 				} else if c := noLawSaid(in, tipRules[a.Slug].concepts); c != "" && tipRules[a.Slug].says == nil {
-					// The page says no law was found on the question. The
-					// risk of the step is the same, so the warning sits
-					// beside that note, at the top.
+					// Two searches found no law on the question. The risk
+					// of the step is the same, so the warning sits at the
+					// top of the page.
 					add(AuditWarnings, "tip-missing", 0, false,
-						fmt.Sprintf("the page says no law was found on %s and does not carry %q: attach it at the top of the page (a tip move with no key)", c, a.Slug))
+						fmt.Sprintf("two searches found no law on %s and the page does not carry %q: attach it at the top of the page (a tip move with no key)", c, a.Slug))
 				}
 			case a.Use == "never" && onPage[a.Slug]:
 				add(AuditWarnings, "advice-not-used", 0, false,
