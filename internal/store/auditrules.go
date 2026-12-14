@@ -150,7 +150,9 @@ type AuditConcept struct {
 }
 
 // Gaps returns the core questions the page neither answers nor has a
-// no-law record for: what the research step is handed.
+// no-law record for: what the research step is handed. A question with a
+// no-law record and a source on record that says something on it is still
+// open: the page says what was found (decided 2026-12-13).
 func (in AuditInput) Gaps() []AuditConcept {
 	answered := map[string]bool{}
 	for _, s := range in.Statements {
@@ -160,11 +162,19 @@ func (in AuditInput) Gaps() []AuditConcept {
 	}
 	var out []AuditConcept
 	for _, c := range in.Core {
-		if !answered[c.Slug] && !in.NoLaw[c.Slug] {
+		if !answered[c.Slug] && (!in.NoLaw[c.Slug] || in.Guide[c.Slug] != "") {
 			out = append(out, c)
 		}
 	}
 	return out
+}
+
+// Silent says two searches found no law for a must question and the page
+// says nothing on it: no statement, and no other source on record. The
+// research agent may then search for what a guide says.
+func (in AuditInput) Silent(concept string) bool {
+	return in.isCore(concept) && in.NoLaw[concept] && in.Guide[concept] == "" &&
+		firstWithConcept(in.Statements, []string{concept}) < 0
 }
 
 // isCore says the topic must answer the concept.
@@ -240,7 +250,7 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 	for _, c := range in.Gaps() {
 		detail := fmt.Sprintf("no statement answers %q (%s), and no record says the law was searched", c.Question, c.Slug)
 		if g := in.Guide[c.Slug]; g != "" {
-			detail = fmt.Sprintf("no statement answers %q (%s). Two searches found no law that answers it directly, and recorded the nearest official source: %s. Add a statement on that source, with a note under it in the same change. If the source is the state's own guide: say what the guide says, name who publishes it, cite the guide, and attach %q.", c.Question, c.Slug, g, NoLawGuideNote)
+			detail = fmt.Sprintf("no statement answers %q (%s). Two searches found no law that answers it directly, and recorded what was found: %s. Add a statement on that source, with a note under it in the same change. If the source is the state's own guide: say what the guide says, name who publishes it, cite the guide, and attach %q. If it is a legal aid group's guide: say what it says, name the group, cite it, and attach %q.", c.Question, c.Slug, g, NoLawGuideNote, NoLawLegalAidNote)
 			if n := noLawNotes[c.Slug]; n != "" {
 				detail += fmt.Sprintf(" If it is a statute or a ruling on a rented home: say what it gives the renter and no more, cite it, and attach %q.", n)
 			}

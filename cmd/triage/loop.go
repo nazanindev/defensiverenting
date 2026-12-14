@@ -728,19 +728,19 @@ func loopNoLawCheck(ctx context.Context, pg *store.PG, args []string) {
 	fs := flag.NewFlagSet("loop nolaw-check", flag.ExitOnError)
 	token := fs.String("token", "", "the checker token")
 	concept := fs.String("concept", "", "the question's concept slug")
-	result := fs.String("result", "", "none: you found no law either; found: you found law on the question; guide: you found no law, and the state's own guide for renters answers the question; near: you found no law that answers the question, and a statute or a ruling on a rented home gives the renter something else for the same problem")
+	result := fs.String("result", "", "none: you found no law either; found: you found law on the question; guide: you found no law, and the state's own guide for renters answers the question; near: you found no law that answers the question, and a statute or a ruling on a rented home gives the renter something else for the same problem; legalaid: you found no law and no state guide, and a legal aid group's guide for renters of the state answers the question")
 	searched := fs.String("searched", "", "every place searched, separated by semicolons")
-	note := fs.String("note", "", "with -result found, guide or near: the source, its address and what it says")
+	note := fs.String("note", "", "with -result found, guide, near or legalaid: the source, its address and what it says")
 	id := idAndFlags(fs, args)
-	if *result == "guide" || *result == "near" {
+	if *result == "guide" || *result == "near" || *result == "legalaid" {
 		if err := pg.CheckNoLawGuide(ctx, id, *token, *concept, strings.Split(*searched, ";"), *note); err != nil {
 			fatal(err)
 		}
-		fmt.Printf("page %d: no law found for %s, and the nearest official source is on record; the page may now say what it says\n", id, *concept)
+		fmt.Printf("page %d: no law found for %s, and what was found is on record; the page may now say what it says\n", id, *concept)
 		return
 	}
 	if *result != "none" && *result != "found" {
-		fatal(errors.New("loop nolaw-check: -result is none, found, guide or near"))
+		fatal(errors.New("loop nolaw-check: -result is none, found, guide, near or legalaid"))
 	}
 	filed, err := pg.CheckNoLaw(ctx, id, *token, *concept, *result == "found", strings.Split(*searched, ";"), *note)
 	if err != nil {

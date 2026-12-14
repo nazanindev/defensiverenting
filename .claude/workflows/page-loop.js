@@ -129,12 +129,14 @@ ${scope}
 For each question, find out whether the law of ${p.place} says anything on it for a person renting a home. Search the statutes, the court opinions and the state's own guidance yourself, following the citation-research skill. You are not told what anyone else found, and you do not look at the page or its history. A source about a commercial lease or farm land does not count. A ruling on a business lease is not law for a rented home, even when the court's words are general: with nothing else, that is "none".
 
 Then, for each question:
-- You found nothing: ${cmd} loop nolaw-check ${p.page} -token ${p.checker} -concept <slug> -result none -searched "<every place you searched; separated by semicolons>"
+- You found nothing at all, after you also looked for a state guide and for a legal aid group's guide (see below): ${cmd} loop nolaw-check ${p.page} -token ${p.checker} -concept <slug> -result none -searched "<every place you searched; separated by semicolons>"
 - You found law: ${cmd} loop nolaw-check ${p.page} -token ${p.checker} -concept <slug> -result found -searched "<...>" -note "<the source, its address, and the words that answer the question>"
 
 - You found no statute and no court ruling on a rented home, and a guide the state itself publishes for renters answers the question (a court's self-help booklet, an attorney general's manual, a state agency's guide; not a legal aid or other nonprofit page, and not a city's): ${cmd} loop nolaw-check ${p.page} -token ${p.checker} -concept <slug> -result guide -searched "<...>" -note "<the guide, its address, and its words that answer the question>"
 - You found no law that answers the question, and a statute or a ruling on a rented home gives the renter something else for the same problem (for example a right to sue for repairs, where the question is whether the renter may move out): ${cmd} loop nolaw-check ${p.page} -token ${p.checker} -concept <slug> -result near -searched "<...>" -note "<the source, its address, and its words>"
+- You found no law, no state guide and nothing near, and a guide a legal aid group publishes for renters of ${p.place} answers the question: ${cmd} loop nolaw-check ${p.page} -token ${p.checker} -concept <slug> -result legalaid -searched "<...>" -note "<the group, the guide's address, and its words that answer the question>"
 
+A page never says only that no law was found. It says what was found, with the "no law found" note under that statement. So before you answer "none", look in this order for something that answers the question: a statute or ruling that gives the renter something else for the same problem, the state's own guide for renters, a legal aid group's guide for renters of the state. Answer "none" only when none of them says anything on the question.
 Say "found" only for a source you read. If in doubt whether it covers a renter's home, say found and say why in the note: a person decides.
 A command that refuses says why. Do not look for a way around a refusal. Work only through these commands.`
 

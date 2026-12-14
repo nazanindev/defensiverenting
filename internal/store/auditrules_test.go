@@ -955,3 +955,33 @@ func TestPageAuditGuideNamed(t *testing.T) {
 		t.Errorf("no guide named: %d, want 0", got)
 	}
 }
+
+// A no-law record with a source on record that says something leaves the
+// question open: the page says what was found. A bare record with nothing
+// on the page lets the research agent search again for a guide.
+func TestNoLawSaysWhatWasFound(t *testing.T) {
+	in := AuditInput{
+		Core:  []AuditConcept{{Slug: "lock-change-rules", Question: "Can I change my locks?"}},
+		NoLaw: map[string]bool{"lock-change-rules": true},
+	}
+	if len(in.Gaps()) != 0 || !in.Silent("lock-change-rules") {
+		t.Fatalf("bare record: gaps = %v, silent = %v", in.Gaps(), in.Silent("lock-change-rules"))
+	}
+	in.Guide = map[string]string{"lock-change-rules": "a legal aid guide"}
+	if len(in.Gaps()) != 1 || in.Silent("lock-change-rules") {
+		t.Fatalf("record and a guide: gaps = %v, silent = %v", in.Gaps(), in.Silent("lock-change-rules"))
+	}
+	found := false
+	for _, f := range PageAuditChecks(in) {
+		if f.Code == "gap" && strings.Contains(f.Detail, NoLawLegalAidNote) {
+			found = true
+		}
+	}
+	if !found {
+		t.Error("the gap does not name the legal aid note")
+	}
+	in.Statements = []AuditStatement{{Key: "a", Concept: "lock-change-rules", Body: "A legal aid guide says to ask your landlord in writing first."}}
+	if len(in.Gaps()) != 0 || in.Silent("lock-change-rules") {
+		t.Errorf("a statement answers: gaps = %v", in.Gaps())
+	}
+}
