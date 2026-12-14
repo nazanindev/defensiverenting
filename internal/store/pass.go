@@ -40,7 +40,10 @@ func (pg *PG) PassStatement(ctx context.Context, playbookID int64, key string, e
 	if !uuidRE.MatchString(key) {
 		return fmt.Errorf("%q is not a statement key", key)
 	}
-	if strings.TrimSpace(ev.Passage) == "" || strings.TrimSpace(ev.SourceURL) == "" || strings.TrimSpace(ev.Reason) == "" {
+	// A statement that cites only the site has no source text, and so no
+	// passage. The caller has checked that it cites nothing else.
+	siteOnly := strings.TrimSpace(ev.SourceURL) == "/editorial"
+	if (strings.TrimSpace(ev.Passage) == "" && !siteOnly) || strings.TrimSpace(ev.SourceURL) == "" || strings.TrimSpace(ev.Reason) == "" {
 		return fmt.Errorf("a PASS needs the source, the passage, and the reason")
 	}
 	evidence, err := json.Marshal(ev)
