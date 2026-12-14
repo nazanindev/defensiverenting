@@ -160,7 +160,7 @@ const CHECK = {
   properties: {
     none: { type: 'array', items: { type: 'string' }, description: 'concept slugs you also found no law for' },
     found: { type: 'array', items: { type: 'string' }, description: 'concept slugs you found law for' },
-    guide: { type: 'array', items: { type: 'string' }, description: 'concept slugs with no law where you recorded the state\'s own guide or the nearest law (-result guide or near)' },
+    guide: { type: 'array', items: { type: 'string' }, description: 'concept slugs with no law where you recorded what was found: the state\'s own guide, the nearest law, or a legal aid guide (-result guide, near or legalaid)' },
     refused: { type: 'string' },
   },
   required: ['none', 'found'],
@@ -282,7 +282,7 @@ async function afterResearch(p, prev) {
   if (stepCheck) prev = { ...prev, stepCheck }
   if (!near.length && !none.length) return prev
   const left = [
-    near.length ? `A second search found no law that answers ${near.join(', ')} directly and recorded the nearest official source. The gap check on the page now names it and says what to add: a statement on that source, with the note the check names attached under it in the same change. For the state's own guide, the statement says what the guide says and names who publishes it (the state courts' guide, the attorney general's guide; no state name) and cites it as government guidance. For a statute, it says what the statute gives the renter and no more.` : '',
+    near.length ? `A second search found no law that answers ${near.join(', ')} directly and recorded what was found. The gap check on the page now names it and says what to add: a statement on that source, with the note the check names attached under it in the same change. For the state's own guide, the statement says what the guide says and names who publishes it (the state courts' guide, the attorney general's guide; no state name) and cites it as government guidance. For a statute, it says what the statute gives the renter and no more. For a legal aid group's guide, the statement says what the guide says and names the group, cites it as a nonprofit source, and carries no-law-legal-aid-says under it.` : '',
     none.length ? `A second search also found no law for ${none.join(', ')}, and the record is filed. The page carries no note for it: a "no law found" note sits only under a statement. If the page still carries one with no statement on that question, the check says to remove it.` : '',
     'Where a below-tier or nonprofit-alone check on a statement now names a note instead, the statement stays as it is: attach that note under it with a tip move that names the check, and change nothing else.',
     'Do that, then finish the page as usual.',
