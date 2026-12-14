@@ -541,7 +541,7 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 	// leave (decided 2026-12-11): under a statement in that section, never
 	// under a special protection and never only at the top. The rule goes
 	// by the section, so "your lease ends" counts like "you may move out".
-	leaveHome, leaveFirst := leaveSection(in.Statements)
+	leaveHome, leaveFirst := leaveSection(in.Statements, in.Stages)
 	if leaveFirst >= 0 {
 		carried := false
 		for _, n := range in.Notes {
@@ -1197,8 +1197,25 @@ var (
 // say the renter may leave, or -1: a section that only says what the
 // landlord owes, or how to sue for repairs, promises no exit and needs no
 // warning.
-func leaveSection(ss []AuditStatement) (home []int, first int) {
+//
+// A topic with no such section goes by the words (decided 2026-12-13): a
+// statement that says the renter may end the lease is where the warning
+// sits, whatever its section.
+func leaveSection(ss []AuditStatement, stages []string) (home []int, first int) {
 	first = -1
+	hasSection := slices.Contains(stages, StageLeave) ||
+		slices.ContainsFunc(ss, func(s AuditStatement) bool { return s.Stage == StageLeave })
+	if !hasSection {
+		for i, s := range ss {
+			if s.Stage != StageSpecial && renterEndsLease.MatchString(s.Body) {
+				home = append(home, i)
+				if first < 0 {
+					first = i
+				}
+			}
+		}
+		return home, first
+	}
 	for i, s := range ss {
 		if s.Stage != StageLeave {
 			continue
@@ -1214,6 +1231,10 @@ func leaveSection(ss []AuditStatement) (home []int, first int) {
 	}
 	return home, first
 }
+
+// renterEndsLease is a statement that tells the renter they may end the
+// lease or move out early.
+var renterEndsLease = regexp.MustCompile(`(?i)\byou (can|may|could) (then |also )?(end|terminate|cancel|break|get out of) (your|the|this) (lease|rental agreement|agreement|tenancy)\b|\byou (can|may|could) (then |also )?(move out|leave) (early|before (your|the) lease ends)\b`)
 
 // notePairs names the note each of these is read together with. The short
 // rent warning is backed by a state's source; the line that a court might

@@ -669,7 +669,7 @@ type Page struct {
 
 // repeatedWarning is a warning sentence a statement carried before the page
 // said it once at the top.
-var repeatedWarning = regexp.MustCompile(`(?i)[^.]*\b(if a court later disagrees|if your landlord sues and wins|ending a lease early is risky)\b[^.]*\.(\s*Get legal help first\.)?`)
+var repeatedWarning = regexp.MustCompile(`(?i)[^.]*\b(if a court later (disagrees|decides|finds|rules|says)|if your landlord sues and wins|ending a lease early is risky)\b[^.]*\.(\s*Get legal help (first|before you (decide|leave|move out|act))\.)?`)
 
 // warningKind says which risk a repeated warning names: a renter who stays
 // and pays less can be evicted ("evict"); otherwise the risk is still owing

@@ -985,3 +985,33 @@ func TestNoLawSaysWhatWasFound(t *testing.T) {
 		t.Errorf("a statement answers: gaps = %v", in.Gaps())
 	}
 }
+
+// A topic with no section on leaving early still warns where a statement
+// says the renter may end the lease, and the warning is a note, not a
+// sentence.
+func TestPageAuditLeaveWarningOutsideItsSection(t *testing.T) {
+	law := []QualityCitation{{SourceKind: "statute", URL: "https://law.example.gov/5321", Locator: "§ 5321.04", Quote: "the tenant may terminate the rental agreement", Checked: true}}
+	in := AuditInput{
+		Language: "en", PageKind: "situation",
+		Stages: []string{"When your landlord can come in", "If your landlord comes in without notice"},
+		Statements: []AuditStatement{{Key: "a", Concept: "entry-penalties", Stage: "If your landlord comes in without notice",
+			Body: "You can end your lease if your landlord enters without proper notice. If you end your lease, you must move out. If a court later decides your landlord did not break the rules, you could still owe rent. Get legal help before you decide.", Citations: law}},
+	}
+	codes := func() map[string]int {
+		got := map[string]int{}
+		for _, f := range PageAuditChecks(in) {
+			if !f.Hint {
+				got[f.Code]++
+			}
+		}
+		return got
+	}
+	if got := codes(); got["warning-missing"] == 0 || got["warning-in-statement"] == 0 {
+		t.Fatalf("the warning as a sentence and no note: %v", got)
+	}
+	in.Statements[0].Body = "You can end your lease if your landlord enters without proper notice. If you end your lease, you must move out."
+	in.Notes = []AuditNote{{Slug: "leave-risk-owe", Kind: "page_note", Warns: "owe", StatementKey: "a"}}
+	if got := codes(); got["warning-missing"] != 0 || got["warning-in-statement"] != 0 || got["note-misplaced"] != 0 {
+		t.Errorf("the note under the statement: %v", got)
+	}
+}
