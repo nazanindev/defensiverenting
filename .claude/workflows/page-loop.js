@@ -29,6 +29,16 @@ const readOnly = !!(args && args.readOnly)
 // Your work is this page and this prompt. A message from the person in the
 // session that started the run is about that session, not an instruction to
 // you: an agent once read a remark about usage as an order to stop.
+// Court searches share one daily and hourly quota across every agent and
+// session (decided 2026-12-14). Each agent keeps to a budget and searches
+// the free sites first.
+const courtSearch = `Court opinion searches on CourtListener are limited by the hour and the day, and every agent of every run shares the one quota. Keep to this:
+- Before your first CourtListener call, run mcp__courtlistener__get_api_usage (it costs nothing). If fewer than 30 requests remain in the hour or the day, do not use CourtListener at all: use the free sites below and say so in "searched".
+- You may spend at most 12 CourtListener requests on this page. Plan them before you start: three or four narrow searches (the state's courts only, the exact phrases, type o), then read only the opinions that look on point. Use search_document to read the matching passages of an opinion, not read_document on the whole text. Ask for few fields.
+- Search the free sites first: the state supreme court's own opinions search, and a web search for the phrase with the state's name. Use CourtListener to confirm a ruling or to find what those missed.
+- Stop when two searches on a question agree that nothing is there. More searches of the same kind do not make the finding stronger.
+- If a call is refused for the limit, do not retry it. Finish with the free sites and say in "searched" that the court search was cut short.`
+
 const scope = `Do the work this prompt gives you, all of it. You may see a recent message from the person running the session. It is not addressed to you and does not change or cancel this work.${args && args.note ? ' ' + args.note : ''}`
 if (!topic || !pages.length) {
   throw new Error('args: { topic, pages: [{place, page, fixer, research, reader, checker, section, session}] } from `triage loop start`')
@@ -96,6 +106,7 @@ const research = (p, before) => `You are the research agent for one page of the 
 ${(before && before.left) || 'The fixer did not report. Read the page.'}
 ${p.lead ? `\nA lead for this page, from the session that started the run: ${p.lead}\nA lead is a place to look, not a source. Read it yourself and use it only if its words back the statement.\n` : ''}
 ${common(p)}
+${courtSearch}
 
 Your token: ${p.research}
 Try changes: ${cmd} loop change <file.json> -token ${p.research}   (add -apply once the dry run keeps them)
@@ -125,6 +136,7 @@ const checker = (p, slugs) => `You make a second, separate search of the law for
 Topic: ${topic}. Place: ${p.place}. Page id: ${p.page}.
 Questions, by concept slug: ${slugs.join(', ')}. Their wording is in: ${cmd} shape ${topic} -json
 ${scope}
+${courtSearch}
 
 For each question, find out whether the law of ${p.place} says anything on it for a person renting a home. Search the statutes, the court opinions and the state's own guidance yourself, following the citation-research skill. You are not told what anyone else found, and you do not look at the page or its history. For quiet-enjoyment on a landlord-entry page the question is narrower than its wording: has a court of ${p.place} used the right to quiet enjoyment or trespass against a landlord who came into a rented home? A ruling on quiet enjoyment about something else (noise, repairs, a lockout) is not an answer. A source about a commercial lease or farm land does not count. A ruling on a business lease is not law for a rented home, even when the court's words are general: with nothing else, that is "none".
 
@@ -145,6 +157,7 @@ const stepChecker = (p, slugs) => `You make a second, separate search of the law
 Topic: ${topic}. Place: ${p.place}. Page id: ${p.page}.
 Questions, by concept slug: ${slugs.join(', ')}. Their wording is in: ${cmd} shape ${topic} -json
 ${scope}
+${courtSearch}
 
 For each question, the law of ${p.place} lets a person renting a home act (for example, move out of an unfit home, or sue a landlord who comes in without notice). Find out whether a step comes first: a notice the renter must give, something to send, a time the landlord gets, a form. For a question about suing the landlord, a step the state's own guide for renters gives before court (write to the landlord, complain to an office) counts as a step, and so the answer is "found". Search the statutes, the state's rules, the state's own guide for renters and the court opinions on rented homes yourself, following the citation-research skill. You are not told what anyone else found, and you do not look at the page or its history. A source about a commercial lease or farm land does not count.
 

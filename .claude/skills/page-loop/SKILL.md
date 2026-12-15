@@ -53,6 +53,7 @@ Running it:
 - One page alone first, and read its whole trail, before any batch. The first test page found four faults in the run itself.
 - Then two runs of five pages in one workflow. Ten ordinary pages took about ten minutes.
 - Keep the tunnel alive with a check that runs a real query. A stale tunnel keeps its port open and every command hangs.
+- Court searches share one quota across every agent and session. Before a run, check it with `mcp__courtlistener__get_api_usage`: a thin state can use 30 or more requests, so do not start five pages with less than about 150 left in the hour. The prompts give each agent a budget of 12 requests a page and send it to the free court sites first.
 - Agents keep their files in the scratchpad. Check `git status` for stray folders before a commit.
 - A column the local command reads must be deployed before the run: push, wait for the deploy, rebuild `bin/triage`, then start.
 
