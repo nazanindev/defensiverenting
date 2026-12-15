@@ -482,7 +482,7 @@ func (pg *PG) ApplyChange(ctx context.Context, c Change) (ChangeResult, error) {
 				return err
 			}
 			if int(tag.RowsAffected()) != len(c.Resolves) {
-				return discardf("the change names %d to-dos and %d are open on this page's statements", len(c.Resolves), tag.RowsAffected())
+				return discardf("the change names %d to-dos and %d are open on this page's statements. A to-do on the page itself (a page flag) is named in resolves_page_todos, not resolves", len(c.Resolves), tag.RowsAffected())
 			}
 		}
 		if len(c.ResolvesFlags) > 0 {
