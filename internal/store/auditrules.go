@@ -331,7 +331,7 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 			fmt.Sprintf("two searches found nothing that helps the renter with %q (%s), and the page says nothing on it. Add a statement of the site's own with an add move that names gap: concept %q, stage %q, one citation {\"kind\": \"editorial\"} with no quote. It says we found no law or court ruling on this question, in words that fit the question. Keep it short and plain: the warnings under it carry the risk, so the statement does not. It says the lease may answer the question and to read it, unless a warning under the statement already says so. It does not tell the renter to take a step and it names no source. Write it in your own plain words. An example to go by: %q", c.Question, c.Slug, c.Slug, stageOf[c.Slug], NoLawExample))
 	}
 	for i, s := range in.Statements {
-		if noLawStatement(s) && (!in.NoLaw[s.Concept] || in.Guide[s.Concept] != "") {
+		if noLawStatement(s) && !in.siteMaySay(s.Concept) {
 			add(AuditWarnings, "note-misplaced", i+1, false,
 				fmt.Sprintf("statement %d says the site found no law on %s, and no record of two searches that found nothing stands for this place and question: remove it", i+1, s.Concept))
 		}
@@ -349,7 +349,7 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 		}
 	}
 	for i, s := range in.Statements {
-		site := noLawStatement(s) && in.NoLaw[s.Concept] && in.Guide[s.Concept] == ""
+		site := noLawStatement(s) && in.siteMaySay(s.Concept)
 		switch {
 		case site && !helpAt[s.Key] && !otherHelp[s.Key]:
 			add(AuditWarnings, "tip-missing", i+1, false,
@@ -1119,7 +1119,7 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 	// renters do first. The step comes from a source. Where two searches
 	// found none, a tip in the section stands in.
 	if sh := in.Shape; sh != nil {
-		tipIn := map[string]bool{}
+		tipIn, tipUnder := map[string]bool{}, map[string]bool{}
 		stageOf := map[string]string{}
 		for _, s := range in.Statements {
 			stageOf[s.Key] = s.Stage
@@ -1127,6 +1127,7 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 		for _, n := range in.Notes {
 			if n.Kind == "tip" && n.StatementKey != "" {
 				tipIn[stageOf[n.StatementKey]] = true
+				tipUnder[n.StatementKey] = true
 			}
 		}
 		seen := map[string]bool{}
@@ -1147,9 +1148,19 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 					continue
 				}
 				if in.NoStep[q.Slug] {
-					if !tipIn[q.Stage] {
+					// Two searches found no step short of court. The section
+					// then opens with the site's own statement that says so,
+					// and a tip under it gives the renter something to do
+					// (decided 2026-12-14). A statement about court never
+					// leads the section.
+					head := slices.IndexFunc(in.Statements, func(h AuditStatement) bool { return h.Stage == q.Stage })
+					switch {
+					case !noLawStatement(in.Statements[head]):
 						add(AuditActionable, "court-first", i+1, false,
-							fmt.Sprintf("the section %q sends the renter to court, and two searches found no step to take first. Attach a tip that fits statement %d, so the renter has something to do before court", q.Stage, i+1))
+							fmt.Sprintf("the section %q sends the renter to court in statement %d, and two searches found no step to take first. Open the section with a statement of the site's own, in an add move that names court-first: concept %q, stage %q, one citation {\"kind\": \"editorial\"} with no quote, placed before statement %d. It says we looked for a law or court ruling that gives the renter something to do short of court and found none, and that the lease may say what the landlord must do. Write it in your own short plain words. An example: %q In the same change attach under it (key \"new\") a tip that gives the renter something to do, such as the one on writing down each entry, and %q", q.Stage, i+1, q.Slug, q.Stage, head+1, NoStepExample, NoLawHelpNote))
+					case !tipUnder[in.Statements[head].Key]:
+						add(AuditActionable, "court-first", head+1, false,
+							fmt.Sprintf("the section %q opens with the site's statement that no step short of court was found, and no tip sits under it. Attach a tip that fits statement %d, so the renter has something to do before court", q.Stage, head+1))
 					}
 					break
 				}
@@ -1273,6 +1284,17 @@ func restsOnRuling(s AuditStatement) bool {
 		}
 	}
 	return rulings > 0
+}
+
+// NoStepExample shows an agent the site's statement that opens a section
+// where two searches found no step short of court.
+const NoStepExample = "We looked for a law or court ruling that gives you a step to take before court when your landlord comes in without notice. We found none. Your lease may say when your landlord can come in. Read what it says."
+
+// siteMaySay says the site's own "we found none" statement may stand on
+// the question: two searches found nothing the renter can use, or two
+// searches found no step short of court for it.
+func (in AuditInput) siteMaySay(concept string) bool {
+	return (in.NoLaw[concept] && in.Guide[concept] == "") || (stepBeforeCourt[concept] && in.NoStep[concept])
 }
 
 // NoLawHelpNote is the site's note under a statement that says we found no

@@ -926,11 +926,27 @@ func TestPageAuditCourtFirst(t *testing.T) {
 		t.Errorf("a tip with no search on record: court-first = %d, want 1", got)
 	}
 	none := map[string]bool{"entry-penalties": true}
-	if got := count(AuditInput{Statements: []AuditStatement{sue}, Notes: tip, NoStep: none}); got != 0 {
-		t.Errorf("two searches found no step and a tip stands in: court-first = %d, want 0", got)
+	// Two searches found no step: a tip under the court statement is not
+	// enough. The section opens with the site's own statement, and the tip
+	// sits under that.
+	if got := count(AuditInput{Statements: []AuditStatement{sue}, Notes: tip, NoStep: none}); got != 1 {
+		t.Errorf("no step found, court still leads the section: court-first = %d, want 1", got)
 	}
-	if got := count(AuditInput{Statements: []AuditStatement{sue}, NoStep: none}); got != 1 {
-		t.Errorf("no step found and no tip: court-first = %d, want 1", got)
+	site := AuditStatement{Key: "n", Stage: "After", Concept: "entry-penalties", Body: NoStepExample,
+		Citations: []QualityCitation{{SourceKind: "editorial", URL: "/editorial"}}}
+	if got := count(AuditInput{Statements: []AuditStatement{site, sue}, NoStep: none}); got != 1 {
+		t.Errorf("the site's statement leads with no tip under it: court-first = %d, want 1", got)
+	}
+	in := AuditInput{Statements: []AuditStatement{site, sue}, NoStep: none,
+		Notes: []AuditNote{{Slug: "entry-log", Kind: "tip", StatementKey: "n"}, {Slug: NoLawHelpNote, Kind: "page_note", StatementKey: "n"}}}
+	if got := count(in); got != 0 {
+		t.Errorf("the site's statement leads with a tip under it: court-first = %d, want 0", got)
+	}
+	in.Language, in.PageKind, in.Shape = "en", "situation", shape
+	for _, f := range PageAuditChecks(in) {
+		if f.Code == "note-misplaced" || f.Code == "below-tier" {
+			t.Errorf("the site's statement on a no-step record: %s: %s", f.Code, f.Detail)
+		}
 	}
 }
 
