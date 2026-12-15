@@ -53,7 +53,7 @@ type QualityCitation struct {
 type QualityStatement struct {
 	Body      string
 	Citations []QualityCitation
-	// SiteWords marks the site's own fixed statement that two searches
+	// SiteWords marks the site's own statement that two searches
 	// found nothing: it states no rule of law, so it needs no source for
 	// one.
 	SiteWords bool

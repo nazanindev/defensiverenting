@@ -259,8 +259,9 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 	}
 
 	// Two searches found nothing that helps the renter with a question:
-	// the page says so in the site's own fixed statement (decided
-	// 2026-12-14). It stands only on that record.
+	// the page says so in a statement of the site's own (decided
+	// 2026-12-14). The statement must exist; its words are the agent's,
+	// with the site's example as a guide. It stands only on that record.
 	stageOf := map[string]string{}
 	if in.Shape != nil {
 		for _, sq := range in.Shape.Questions {
@@ -268,20 +269,20 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 		}
 	}
 	for _, c := range in.Core {
-		words := NoLawStatements[c.Slug]
-		if words == "" {
+		if !in.Silent(c.Slug) {
 			continue
 		}
-		at := firstWithConcept(in.Statements, []string{c.Slug})
-		if at < 0 && in.NoLaw[c.Slug] && in.Guide[c.Slug] == "" {
-			add(AuditCoverage, "gap", 0, false,
-				fmt.Sprintf("two searches found nothing that helps the renter with %q (%s), and the page says nothing on it. Add the site's statement for it with an add move that names gap: concept %q, stage %q, one citation {\"kind\": \"editorial\"} with no quote, and exactly these words: %q", c.Question, c.Slug, c.Slug, stageOf[c.Slug], words))
+		example := NoLawExamples[c.Slug]
+		if example == "" {
+			example = NoLawExample
 		}
+		add(AuditCoverage, "gap", 0, false,
+			fmt.Sprintf("two searches found nothing that helps the renter with %q (%s), and the page says nothing on it. Add a statement of the site's own with an add move that names gap: concept %q, stage %q, one citation {\"kind\": \"editorial\"} with no quote. It says we found no law or court ruling on this question, in words that fit the question. Where the question is about a step with a risk, it also says we know of nothing that would protect the renter in court. It does not tell the renter what to do and it names no source. Write it in your own plain words. An example to go by: %q", c.Question, c.Slug, c.Slug, stageOf[c.Slug], example))
 	}
 	for i, s := range in.Statements {
 		if noLawStatement(s) && (!in.NoLaw[s.Concept] || in.Guide[s.Concept] != "") {
 			add(AuditWarnings, "note-misplaced", i+1, false,
-				fmt.Sprintf("statement %d is the site's statement that two searches found nothing on %s, and no such record stands for this place: remove it", i+1, s.Concept))
+				fmt.Sprintf("statement %d says the site found no law on %s, and no record of two searches that found nothing stands for this place and question: remove it", i+1, s.Concept))
 		}
 	}
 
@@ -1149,25 +1150,27 @@ func sharedWording(s AuditStatement) string {
 	if sharedStatement(s.Citations) && payAndBenefitsRe.MatchString(s.Body) {
 		return payAndBenefits
 	}
-	if noLawStatement(s) {
-		return NoLawStatements[s.Concept]
-	}
 	return ""
 }
 
-// NoLawStatements is the site's own statement for a question where two
-// searches found no law, no ruling and no guide that helps the renter
-// (decided 2026-12-14). It reads the same on every page. It says what was
-// looked for, that nothing would protect the renter, and what record to
-// keep. It tells the renter where they stand, not what to do.
-var NoLawStatements = map[string]string{
+// NoLawExample shows an agent what the site's own statement says where two
+// searches found no law, no ruling and no guide that helps the renter with
+// a question (decided 2026-12-14). The statement must be on the page. Its
+// words are the agent's: the example is a guide, not a fixed text.
+const NoLawExample = "We looked for a law or court ruling on this and found none."
+
+// NoLawExamples holds an example for a question where the plain one reads
+// wrong. It tells the renter where they stand, not what to do.
+var NoLawExamples = map[string]string{
 	"lock-change-rules": "We found no law or court ruling that says you can change your locks to keep your landlord out. If you change them and your landlord takes you to court, we know of nothing that would protect you. A good record of each entry without notice helps you whatever you decide.",
 }
 
-// noLawStatement says the statement is the site's own for its question: it
-// is tagged with a question that has one, and it cites only the site.
+var foundNoLaw = regexp.MustCompile(`(?i)\bfound (no|none)\b`)
+
+// noLawStatement says the statement is the site's own word that nothing
+// was found: it cites only the site and says we found no law or ruling.
 func noLawStatement(s AuditStatement) bool {
-	if NoLawStatements[s.Concept] == "" || len(s.Citations) == 0 {
+	if len(s.Citations) == 0 || !foundNoLaw.MatchString(s.Body) {
 		return false
 	}
 	for _, c := range s.Citations {
@@ -1183,11 +1186,6 @@ func noLawStatement(s AuditStatement) bool {
 func SharedWording(body string) string {
 	if payAndBenefitsRe.MatchString(body) {
 		return payAndBenefits
-	}
-	for _, words := range NoLawStatements {
-		if strings.HasPrefix(strings.TrimSpace(body), words[:40]) {
-			return words
-		}
 	}
 	return ""
 }

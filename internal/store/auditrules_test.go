@@ -1042,22 +1042,32 @@ func TestPageAuditNoLawStatement(t *testing.T) {
 		}
 		return out
 	}
-	if got := find("gap"); len(got) != 1 || !strings.Contains(got[0].Detail, NoLawStatements["lock-change-rules"][:40]) {
-		t.Fatalf("no statement: gap = %+v, want the site's words", got)
+	if got := find("gap"); len(got) != 1 || !strings.Contains(got[0].Detail, NoLawExamples["lock-change-rules"][:40]) {
+		t.Fatalf("no statement: gap = %+v, want the site's example", got)
 	}
 	site := []QualityCitation{{SourceKind: "editorial", URL: "/editorial"}}
-	in.Statements = []AuditStatement{{Key: "a", Concept: "lock-change-rules", Stage: "Your locks", Body: NoLawStatements["lock-change-rules"], Citations: site}}
+	in.Statements = []AuditStatement{{Key: "a", Concept: "lock-change-rules", Stage: "Your locks", Body: NoLawExamples["lock-change-rules"], Citations: site}}
 	in.Notes = []AuditNote{{Slug: "change-locks-risk", Kind: "page_note", StatementKey: "a"}}
 	for _, f := range PageAuditChecks(in) {
 		if !f.Hint {
 			t.Errorf("the site's statement with its warning: %s: %s", f.Code, f.Detail)
 		}
 	}
-	in.Statements[0].Body = "We found no law or court ruling that says you can change your locks to keep your landlord out. Ask a lawyer."
-	if got := find("shared-wording"); len(got) != 1 {
-		t.Errorf("other words: shared-wording = %+v, want 1", got)
+	// The words are the agent's: other words that say the same pass.
+	in.Statements[0].Body = "We looked for a law or court ruling on changing your locks and found none. We know of nothing that would protect you in court if you change them."
+	for _, f := range PageAuditChecks(in) {
+		if !f.Hint {
+			t.Errorf("the site's statement in other words: %s: %s", f.Code, f.Detail)
+		}
 	}
-	in.Statements[0].Body = NoLawStatements["lock-change-rules"]
+	// A question with no example of its own gets the plain one.
+	in.Statements = nil
+	in.Core[0].Slug, in.NoLaw = "entry-notice-rules", map[string]bool{"entry-notice-rules": true}
+	if got := find("gap"); len(got) != 1 || !strings.Contains(got[0].Detail, NoLawExample) {
+		t.Errorf("another question: gap = %+v, want the plain example", got)
+	}
+	in.Core[0].Slug = "lock-change-rules"
+	in.Statements = []AuditStatement{{Key: "a", Concept: "lock-change-rules", Stage: "Your locks", Body: NoLawExamples["lock-change-rules"], Citations: site}}
 	in.NoLaw = nil
 	if got := find("note-misplaced"); len(got) != 1 {
 		t.Errorf("no record: note-misplaced = %+v, want 1", got)
