@@ -348,10 +348,15 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 			otherHelp[n.StatementKey] = true
 		}
 	}
+	// The note is a page note and is said once on a page: under one of the
+	// site's statements it covers the others.
+	said := slices.ContainsFunc(in.Statements, func(s AuditStatement) bool {
+		return helpAt[s.Key] && noLawStatement(s) && in.siteMaySay(s.Concept)
+	})
 	for i, s := range in.Statements {
 		site := noLawStatement(s) && in.siteMaySay(s.Concept)
 		switch {
-		case site && !helpAt[s.Key] && !otherHelp[s.Key]:
+		case site && !said && !otherHelp[s.Key]:
 			add(AuditWarnings, "tip-missing", i+1, false,
 				fmt.Sprintf("statement %d says we found no law, and no note under it sends the renter to local help: attach %q under it", i+1, NoLawHelpNote))
 		case helpAt[s.Key] && !site:
@@ -1157,7 +1162,7 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 					switch {
 					case !noLawStatement(in.Statements[head]):
 						add(AuditActionable, "court-first", i+1, false,
-							fmt.Sprintf("the section %q sends the renter to court in statement %d, and two searches found no step to take first. Open the section with a statement of the site's own, in an add move that names court-first: concept %q, stage %q, one citation {\"kind\": \"editorial\"} with no quote, placed before statement %d. It says we looked for a law or court ruling that gives the renter something to do short of court and found none, and that the lease may say what the landlord must do. Write it in your own short plain words. An example: %q In the same change attach under it (key \"new\") a tip that gives the renter something to do, such as the one on writing down each entry, and %q", q.Stage, i+1, q.Slug, q.Stage, head+1, NoStepExample, NoLawHelpNote))
+							fmt.Sprintf("the section %q sends the renter to court in statement %d, and two searches found no step to take first. Open the section with a statement of the site's own, in an add move that names court-first: concept %q, stage %q, one citation {\"kind\": \"editorial\"} with no quote, placed before statement %d. It says we looked for a law or court ruling that gives the renter something to do short of court and found none, and that the lease may say what the landlord must do. Write it in your own short plain words. An example: %q In the same change attach under it (key \"new\") a tip that gives the renter something to do, such as the one on writing down each entry. If the page does not carry %q yet, attach it under the new statement too; it is said once on a page", q.Stage, i+1, q.Slug, q.Stage, head+1, NoStepExample, NoLawHelpNote))
 					case !tipUnder[in.Statements[head].Key]:
 						add(AuditActionable, "court-first", head+1, false,
 							fmt.Sprintf("the section %q opens with the site's statement that no step short of court was found, and no tip sits under it. Attach a tip that fits statement %d, so the renter has something to do before court", q.Stage, head+1))

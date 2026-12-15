@@ -1081,6 +1081,12 @@ func TestPageAuditNoLawStatement(t *testing.T) {
 	if wantsHelp() != 0 {
 		t.Errorf("the help note under it: still asked for")
 	}
+	// Said once on a page: a second statement of the site's needs none.
+	in.Statements = append(in.Statements, AuditStatement{Key: "z", Concept: "lock-change-rules", Stage: "Your locks", Body: "We looked again and found none.", Citations: site})
+	if wantsHelp() != 0 {
+		t.Errorf("the help note is on the page once: asked for again under a second statement")
+	}
+	in.Statements = in.Statements[:1]
 	in.Notes = []AuditNote{{Slug: "change-locks-risk", Kind: "page_note", StatementKey: "a", LinksHelp: true}, {Slug: NoLawHelpNote, Kind: "page_note", StatementKey: "a"}}
 	if got := find("note-misplaced"); len(got) != 1 {
 		t.Errorf("the help note beside a warning that links to help: note-misplaced = %+v, want 1", got)
