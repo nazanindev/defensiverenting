@@ -1136,3 +1136,43 @@ func TestSueWordings(t *testing.T) {
 		}
 	}
 }
+
+// A statement that rests on a court ruling alone carries the site's note
+// that a judge may decide the renter's case differently, once on a page.
+func TestPageAuditRulingNote(t *testing.T) {
+	shape := &TopicShape{Advice: []ShapeAdvice{{Slug: RulingNote, Kind: "page_note", Use: "where_it_fits"}}}
+	shape.Size.MaxStatements, shape.Size.MaxWords, shape.Size.MaxStatementWords, shape.Size.MaxExtras = 12, 650, 75, 3
+	ruling := []QualityCitation{{SourceKind: "court_ruling", URL: "https://example.gov/r", Locator: "Doe v. Roe"}}
+	statute := []QualityCitation{{SourceKind: "statute", URL: "https://example.gov/s", Locator: "§ 1"}}
+	in := AuditInput{Language: "en", PageKind: "situation", Shape: shape, Title: "Can my landlord come in without notice?",
+		Statements: []AuditStatement{
+			{Key: "a", Body: "Your landlord must give you notice before coming in.", Citations: statute},
+			{Key: "b", Body: "A court said a landlord who keeps coming in breaks your right to live in peace.", Citations: ruling},
+			{Key: "c", Body: "A court said a landlord who comes in with no reason can owe you money.", Citations: ruling},
+		}}
+	count := func(code string) int {
+		n := 0
+		for _, f := range PageAuditChecks(in) {
+			if f.Code == code && strings.Contains(f.Detail, RulingNote) {
+				n++
+			}
+		}
+		return n
+	}
+	if count("tip-missing") != 1 {
+		t.Errorf("no note: want it asked for once")
+	}
+	in.Notes = []AuditNote{{Slug: RulingNote, Kind: "page_note", StatementKey: "c"}}
+	if count("note-misplaced") != 1 {
+		t.Errorf("note under the second ruling statement: want it moved to the first")
+	}
+	in.Notes[0].StatementKey = "b"
+	if count("tip-missing")+count("note-misplaced") != 0 {
+		t.Errorf("note under the first ruling statement: still fails")
+	}
+	in.Statements = in.Statements[:1]
+	in.Notes[0].StatementKey = "a"
+	if count("note-misplaced") != 1 {
+		t.Errorf("note on a page with no ruling statement: want it removed")
+	}
+}

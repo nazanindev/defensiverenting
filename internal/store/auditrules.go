@@ -497,6 +497,26 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 	for _, n := range in.Notes {
 		noteKey[n.Slug], noteOn[n.Slug] = n.StatementKey, true
 	}
+	// A statement that rests on a court ruling, with no statute beside it,
+	// tells the renter what one court decided for one person (decided
+	// 2026-12-14). The site's note says a judge may decide their case
+	// differently. It is said once on a page, under the first such
+	// statement.
+	if uses[RulingNote] || noteOn[RulingNote] {
+		first := slices.IndexFunc(in.Statements, restsOnRuling)
+		at := noteKey[RulingNote]
+		switch {
+		case first >= 0 && !noteOn[RulingNote]:
+			add(AuditWarnings, "tip-missing", first+1, false,
+				fmt.Sprintf("statement %d rests on a court ruling with no statute beside it, and the page does not carry %q: attach it under statement %d", first+1, RulingNote, first+1))
+		case first >= 0 && at != in.Statements[first].Key:
+			add(AuditWarnings, "note-misplaced", first+1, false,
+				fmt.Sprintf("the note %q goes under statement %d, the first on this page that rests on a court ruling: move it there", RulingNote, first+1))
+		case first < 0 && noteOn[RulingNote]:
+			add(AuditWarnings, "note-misplaced", 0, false,
+				fmt.Sprintf("the page carries %q and no statement here rests on a court ruling alone: remove it", RulingNote))
+		}
+	}
 	concepts := make([]string, 0, len(noLawNotes))
 	for c := range noLawNotes {
 		concepts = append(concepts, c)
@@ -1236,6 +1256,29 @@ func sharedWording(s AuditStatement) string {
 // a question (decided 2026-12-14). The statement must be on the page. Its
 // words are the agent's: the example is a guide, not a fixed text.
 const NoLawExample = "We looked for a law or court ruling on this and found none. Where the law says nothing, your lease may answer it. Read what your lease says."
+
+// RulingNote is the site's note under a statement that rests on a court
+// ruling: the ruling decided one case, and a judge may decide the renter's
+// case differently.
+const RulingNote = "court-ruling-one-case"
+
+// restsOnRuling says the statement's rule is a court's: it cites a ruling,
+// and no statute, regulation or ruling that quotes the statute beside it.
+func restsOnRuling(s AuditStatement) bool {
+	if sharedStatement(s.Citations) {
+		return false
+	}
+	rulings := 0
+	for _, c := range s.Citations {
+		switch {
+		case c.SourceKind == "court_ruling" && !quotesStatute.MatchString(c.Locator):
+			rulings++
+		case c.SourceKind == "court_ruling", SourceTier(c.SourceKind) < sourceTiers["court_ruling"]:
+			return false
+		}
+	}
+	return rulings > 0
+}
 
 // NoLawHelpNote is the site's note under a statement that says we found no
 // law: it sends the renter to local help. A warning under the statement
