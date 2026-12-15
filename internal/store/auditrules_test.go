@@ -1093,3 +1093,46 @@ func TestPageAuditNoLawStatement(t *testing.T) {
 		t.Errorf("no record: note-misplaced = %+v, want 1", got)
 	}
 }
+
+// Where a state has no law on what a renter can do after an entry with no
+// notice, the page must search the court-made rules before it stops.
+func TestBackstopQuestion(t *testing.T) {
+	in := AuditInput{
+		Core: []AuditConcept{{Slug: "entry-penalties", Question: "What can I do if my landlord comes in when they should not?"}},
+		Statements: []AuditStatement{{Key: "a", Concept: "entry-penalties", Body: "The state courts' guide says entry is not a defense.",
+			Citations: []QualityCitation{{SourceKind: "gov_guidance", URL: "https://example.gov/g"}}}},
+	}
+	open := func() bool {
+		return slices.ContainsFunc(in.Gaps(), func(c AuditConcept) bool { return c.Slug == "quiet-enjoyment" })
+	}
+	if !open() {
+		t.Fatal("answer rests on a guide alone: the backstop is not open")
+	}
+	in.NoLaw = map[string]bool{"quiet-enjoyment": true}
+	if open() {
+		t.Error("two searches found no ruling: the backstop is still open")
+	}
+	in.NoLaw = nil
+	in.Statements = append(in.Statements, AuditStatement{Key: "b", Concept: "quiet-enjoyment", Body: "A court said a landlord who keeps coming in breaks your right to live in peace.",
+		Citations: []QualityCitation{{SourceKind: "court_ruling", URL: "https://example.gov/r"}}})
+	if open() {
+		t.Error("the page has the ruling: the backstop is still open")
+	}
+	in.Statements = []AuditStatement{{Key: "a", Concept: "entry-penalties", Body: "You can ask a court for money.",
+		Citations: []QualityCitation{{SourceKind: "statute", URL: "https://example.gov/s"}}}}
+	if open() {
+		t.Error("the question is answered from a statute: the backstop is open")
+	}
+}
+
+func TestSueWordings(t *testing.T) {
+	for _, body := range []string{
+		"It says you can file a separate court case.",
+		"You can file a civil action against your landlord.",
+		"You can sue your landlord.",
+	} {
+		if !sueRe.MatchString(body) {
+			t.Errorf("not seen as sending the renter to court: %q", body)
+		}
+	}
+}

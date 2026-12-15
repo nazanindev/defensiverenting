@@ -168,7 +168,54 @@ func (in AuditInput) Gaps() []AuditConcept {
 			out = append(out, c)
 		}
 	}
+	for _, c := range in.Core {
+		if b, ok := in.backstopOpen(c.Slug); ok {
+			out = append(out, b)
+		}
+	}
 	return out
+}
+
+// Backstops is the older, court-made rule a page turns to when the state
+// has no law on a must question (decided 2026-12-14). Where no statute or
+// ruling answers what a renter can do after an entry with no notice,
+// courts still use the right to quiet enjoyment and trespass against a
+// landlord who keeps coming in. The page looks for that ruling before it
+// says nothing was found.
+var Backstops = map[string]AuditConcept{
+	"entry-penalties": {Slug: "quiet-enjoyment", Question: "Has a court used the right to quiet enjoyment (to live in your home in peace) or trespass against a landlord who came into a rented home?"},
+}
+
+// backstopOpen says the page still has to search the backstop of a must
+// question: the search for the question's own law is on record, no
+// statement on it rests on a statute or a ruling, and the backstop has
+// neither a statement nor a record of two searches that found nothing.
+func (in AuditInput) backstopOpen(concept string) (AuditConcept, bool) {
+	b, ok := Backstops[concept]
+	if !ok || !in.isCore(concept) {
+		return b, false
+	}
+	searched := in.NoLaw[concept] || in.Guide[concept] != "" || in.WeakOnly(concept)
+	if !searched || in.onLaw(concept) || firstWithConcept(in.Statements, []string{b.Slug}) >= 0 {
+		return b, false
+	}
+	return b, !in.NoLaw[b.Slug] || in.Guide[b.Slug] != ""
+}
+
+// onLaw says a statement on the concept rests on a statute, a regulation
+// or a court ruling.
+func (in AuditInput) onLaw(concept string) bool {
+	for _, s := range in.Statements {
+		if s.Concept != concept {
+			continue
+		}
+		for _, c := range s.Citations {
+			if SourceTier(c.SourceKind) <= sourceTiers["court_ruling"] {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // Silent says two searches found no law for a must question and the page
@@ -251,6 +298,9 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 	// Coverage: every core question answered, or recorded as no law found.
 	for _, c := range in.Gaps() {
 		detail := fmt.Sprintf("no statement answers %q (%s), and no record says the law was searched", c.Question, c.Slug)
+		if !in.isCore(c.Slug) {
+			detail = fmt.Sprintf("this place has no statute or ruling on a must question of this page, so the page turns to the older rule courts use: %q (%s). Search the court opinions for a ruling on a rented home. If one says so, add a statement on it that says a court said it, in the section of the question it backs up. If you find none, propose no law found for %s; a second search confirms it", c.Question, c.Slug, c.Slug)
+		}
 		if g := in.Guide[c.Slug]; g != "" {
 			detail = fmt.Sprintf("no statement answers %q (%s). Two searches found no law that answers it directly, and recorded what was found: %s. Add a statement on that source, with a note under it in the same change. If the source is the state's own guide: say what the guide says, name who publishes it, cite the guide, and attach %q. If it is a legal aid group's guide: say what it says, name the group, cite it, and attach %q.", c.Question, c.Slug, g, NoLawGuideNote, NoLawLegalAidNote)
 			if n := noLawNotes[c.Slug]; n != "" {
@@ -1386,7 +1436,7 @@ var stepBeforeCourt = map[string]bool{"entry-penalties": true}
 func NeedsStepSearch(concept string) bool { return stepFromLaw[concept] || stepBeforeCourt[concept] }
 
 // sueRe is a statement sending the renter to court.
-var sueRe = regexp.MustCompile(`(?i)\byou (can|may|could) (then |also )?(sue|take (your|the) landlord to court|file (a|an) (case|lawsuit|claim|suit))\b|\bsue (your|the) landlord\b|\bsmall claims\b|\bif you win in court\b|\byou (can|may|could) (then |also )?(ask|go to) (a |the )?(court|judge)\b`)
+var sueRe = regexp.MustCompile(`(?i)\byou (can|may|could) (then |also )?(sue|take (your|the) landlord to court|file (a|an) ([a-z]+ ){0,2}(case|lawsuit|claim|suit|action))\b|\bsue (your|the) landlord\b|\bsmall claims\b|\bif you win in court\b|\byou (can|may|could) (then |also )?(ask|go to) (a |the )?(court|judge)\b`)
 
 // beforeCourtRe is a step short of court: the renter writes, tells, asks
 // or complains.
