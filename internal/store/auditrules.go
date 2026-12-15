@@ -1646,6 +1646,12 @@ var tipRules = map[string]tipRule{
 		concepts: []string{"entry-penalties", "records-and-evidence", "landlord-harassment"},
 		what:     "what to do after an entry that broke the rules",
 	},
+	// A first step that needs no law: asking the landlord in writing for
+	// notice (decided 2026-12-15).
+	"ask-notice-in-writing": {
+		concepts: []string{"entry-penalties", "entry-notice-period"},
+		what:     "notice, or what to do after an entry with no notice",
+	},
 	"lease-entry-rules": {
 		concepts: []string{"entry-notice-period", "entry-allowed-reasons"},
 		what:     "notice or the reasons a landlord may come in",
