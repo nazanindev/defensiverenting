@@ -1042,11 +1042,11 @@ func TestPageAuditNoLawStatement(t *testing.T) {
 		}
 		return out
 	}
-	if got := find("gap"); len(got) != 1 || !strings.Contains(got[0].Detail, NoLawExamples["lock-change-rules"][:40]) {
+	if got := find("gap"); len(got) != 1 || !strings.Contains(got[0].Detail, NoLawExample) {
 		t.Fatalf("no statement: gap = %+v, want the site's example", got)
 	}
 	site := []QualityCitation{{SourceKind: "editorial", URL: "/editorial"}}
-	in.Statements = []AuditStatement{{Key: "a", Concept: "lock-change-rules", Stage: "Your locks", Body: NoLawExamples["lock-change-rules"], Citations: site}}
+	in.Statements = []AuditStatement{{Key: "a", Concept: "lock-change-rules", Stage: "Your locks", Body: "We looked for a law or court ruling on changing your locks to keep your landlord out and found none.", Citations: site}}
 	wantsHelp := func() int {
 		n := 0
 		for _, f := range find("tip-missing") {
@@ -1087,7 +1087,7 @@ func TestPageAuditNoLawStatement(t *testing.T) {
 		t.Errorf("another question: gap = %+v, want the plain example", got)
 	}
 	in.Core[0].Slug = "lock-change-rules"
-	in.Statements = []AuditStatement{{Key: "a", Concept: "lock-change-rules", Stage: "Your locks", Body: NoLawExamples["lock-change-rules"], Citations: site}}
+	in.Statements = []AuditStatement{{Key: "a", Concept: "lock-change-rules", Stage: "Your locks", Body: "We looked for a law or court ruling on changing your locks to keep your landlord out and found none.", Citations: site}}
 	in.NoLaw = nil
 	if got := find("note-misplaced"); len(got) != 1 {
 		t.Errorf("no record: note-misplaced = %+v, want 1", got)

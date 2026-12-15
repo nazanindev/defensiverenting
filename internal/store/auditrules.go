@@ -274,12 +274,8 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 		if !in.Silent(c.Slug) {
 			continue
 		}
-		example := NoLawExamples[c.Slug]
-		if example == "" {
-			example = NoLawExample
-		}
 		add(AuditCoverage, "gap", 0, false,
-			fmt.Sprintf("two searches found nothing that helps the renter with %q (%s), and the page says nothing on it. Add a statement of the site's own with an add move that names gap: concept %q, stage %q, one citation {\"kind\": \"editorial\"} with no quote. It says we found no law or court ruling on this question, in words that fit the question. Where the question is about a step with a risk, it also says we know of nothing that would protect the renter in court. It says the lease may answer the question and to read it, unless a warning under the statement already says so. It does not tell the renter to take a step and it names no source. Write it in your own plain words. An example to go by: %q", c.Question, c.Slug, c.Slug, stageOf[c.Slug], example))
+			fmt.Sprintf("two searches found nothing that helps the renter with %q (%s), and the page says nothing on it. Add a statement of the site's own with an add move that names gap: concept %q, stage %q, one citation {\"kind\": \"editorial\"} with no quote. It says we found no law or court ruling on this question, in words that fit the question. Keep it short and plain: the warnings under it carry the risk, so the statement does not. It says the lease may answer the question and to read it, unless a warning under the statement already says so. It does not tell the renter to take a step and it names no source. Write it in your own plain words. An example to go by: %q", c.Question, c.Slug, c.Slug, stageOf[c.Slug], NoLawExample))
 	}
 	for i, s := range in.Statements {
 		if noLawStatement(s) && (!in.NoLaw[s.Concept] || in.Guide[s.Concept] != "") {
@@ -1195,12 +1191,6 @@ const NoLawExample = "We looked for a law or court ruling on this and found none
 // law: it sends the renter to local help. A warning under the statement
 // that already links there stands in for it.
 const NoLawHelpNote = "no-law-ask-local-help"
-
-// NoLawExamples holds an example for a question where the plain one reads
-// wrong. It tells the renter where they stand, not what to do.
-var NoLawExamples = map[string]string{
-	"lock-change-rules": "We found no law or court ruling that says you can change your locks to keep your landlord out. If you change them and your landlord takes you to court, we know of nothing that would protect you. A good record of each entry without notice helps you whatever you decide.",
-}
 
 var foundNoLaw = regexp.MustCompile(`(?i)\bfound (no|none)\b`)
 
