@@ -75,7 +75,8 @@ func fillAuditInputs(ctx context.Context, q rowQuerier, inputs map[int64]*AuditI
 	}
 
 	nrows, err := q.Query(ctx, `
-		SELECT pa.playbook_id, a.slug, a.kind, COALESCE(a.warns, ''), COALESCE(pa.statement_key::text, '')
+		SELECT pa.playbook_id, a.slug, a.kind, COALESCE(a.warns, ''), COALESCE(pa.statement_key::text, ''),
+		       a.body_md LIKE '%](/local-help)%'
 		FROM playbook_advice pa
 		JOIN advice a ON a.id = pa.advice_id
 		WHERE pa.playbook_id = ANY($1) AND a.retired_at IS NULL
@@ -86,7 +87,7 @@ func fillAuditInputs(ctx context.Context, q rowQuerier, inputs map[int64]*AuditI
 	for nrows.Next() {
 		var pid int64
 		var n AuditNote
-		if err := nrows.Scan(&pid, &n.Slug, &n.Kind, &n.Warns, &n.StatementKey); err != nil {
+		if err := nrows.Scan(&pid, &n.Slug, &n.Kind, &n.Warns, &n.StatementKey, &n.LinksHelp); err != nil {
 			nrows.Close()
 			return err
 		}

@@ -61,6 +61,8 @@ type AuditNote struct {
 	Kind         string // page_note or tip
 	Warns        string
 	StatementKey string
+	// LinksHelp says the note's words link to the local help page.
+	LinksHelp bool
 }
 
 // AuditInput is one page as the audit sees it.
@@ -277,13 +279,43 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 			example = NoLawExample
 		}
 		add(AuditCoverage, "gap", 0, false,
-			fmt.Sprintf("two searches found nothing that helps the renter with %q (%s), and the page says nothing on it. Add a statement of the site's own with an add move that names gap: concept %q, stage %q, one citation {\"kind\": \"editorial\"} with no quote. It says we found no law or court ruling on this question, in words that fit the question. Where the question is about a step with a risk, it also says we know of nothing that would protect the renter in court. It does not tell the renter what to do and it names no source. Write it in your own plain words. An example to go by: %q", c.Question, c.Slug, c.Slug, stageOf[c.Slug], example))
+			fmt.Sprintf("two searches found nothing that helps the renter with %q (%s), and the page says nothing on it. Add a statement of the site's own with an add move that names gap: concept %q, stage %q, one citation {\"kind\": \"editorial\"} with no quote. It says we found no law or court ruling on this question, in words that fit the question. Where the question is about a step with a risk, it also says we know of nothing that would protect the renter in court. It says the lease may answer the question and to read it, unless a warning under the statement already says so. It does not tell the renter to take a step and it names no source. Write it in your own plain words. An example to go by: %q", c.Question, c.Slug, c.Slug, stageOf[c.Slug], example))
 	}
 	for i, s := range in.Statements {
 		if noLawStatement(s) && (!in.NoLaw[s.Concept] || in.Guide[s.Concept] != "") {
 			add(AuditWarnings, "note-misplaced", i+1, false,
 				fmt.Sprintf("statement %d says the site found no law on %s, and no record of two searches that found nothing stands for this place and question: remove it", i+1, s.Concept))
 		}
+	}
+	// The renter who reads that we found nothing is sent to local help
+	// (decided 2026-12-14). A warning under the statement that links there
+	// does it; where none does, the site's short note goes under it.
+	helpAt, otherHelp := map[string]bool{}, map[string]bool{}
+	for _, n := range in.Notes {
+		switch {
+		case n.Slug == NoLawHelpNote:
+			helpAt[n.StatementKey] = true
+		case n.LinksHelp && n.StatementKey != "":
+			otherHelp[n.StatementKey] = true
+		}
+	}
+	for i, s := range in.Statements {
+		site := noLawStatement(s) && in.NoLaw[s.Concept] && in.Guide[s.Concept] == ""
+		switch {
+		case site && !helpAt[s.Key] && !otherHelp[s.Key]:
+			add(AuditWarnings, "tip-missing", i+1, false,
+				fmt.Sprintf("statement %d says we found no law, and no note under it sends the renter to local help: attach %q under it", i+1, NoLawHelpNote))
+		case helpAt[s.Key] && !site:
+			add(AuditWarnings, "note-misplaced", i+1, false,
+				fmt.Sprintf("the note %q sits under statement %d, which is not the site's statement that we found no law: remove it", NoLawHelpNote, i+1))
+		case helpAt[s.Key] && otherHelp[s.Key]:
+			add(AuditWarnings, "note-misplaced", i+1, false,
+				fmt.Sprintf("the note %q sits under statement %d beside a warning that already links to local help: remove it", NoLawHelpNote, i+1))
+		}
+	}
+	if helpAt[""] {
+		add(AuditWarnings, "note-misplaced", 0, false,
+			fmt.Sprintf("the note %q sits at the top of the page: it goes only under the site's statement that we found no law", NoLawHelpNote))
 	}
 
 	page := voice.Page{Warns: map[string]bool{}, Tips: map[string]bool{}, Plain: in.Plain}
@@ -1157,7 +1189,12 @@ func sharedWording(s AuditStatement) string {
 // searches found no law, no ruling and no guide that helps the renter with
 // a question (decided 2026-12-14). The statement must be on the page. Its
 // words are the agent's: the example is a guide, not a fixed text.
-const NoLawExample = "We looked for a law or court ruling on this and found none."
+const NoLawExample = "We looked for a law or court ruling on this and found none. Where the law says nothing, your lease may answer it. Read what your lease says."
+
+// NoLawHelpNote is the site's note under a statement that says we found no
+// law: it sends the renter to local help. A warning under the statement
+// that already links there stands in for it.
+const NoLawHelpNote = "no-law-ask-local-help"
 
 // NoLawExamples holds an example for a question where the plain one reads
 // wrong. It tells the renter where they stand, not what to do.

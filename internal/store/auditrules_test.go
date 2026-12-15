@@ -1047,7 +1047,27 @@ func TestPageAuditNoLawStatement(t *testing.T) {
 	}
 	site := []QualityCitation{{SourceKind: "editorial", URL: "/editorial"}}
 	in.Statements = []AuditStatement{{Key: "a", Concept: "lock-change-rules", Stage: "Your locks", Body: NoLawExamples["lock-change-rules"], Citations: site}}
-	in.Notes = []AuditNote{{Slug: "change-locks-risk", Kind: "page_note", StatementKey: "a"}}
+	wantsHelp := func() int {
+		n := 0
+		for _, f := range find("tip-missing") {
+			if strings.Contains(f.Detail, NoLawHelpNote) {
+				n++
+			}
+		}
+		return n
+	}
+	if wantsHelp() != 1 {
+		t.Errorf("no note under the site's statement: want the help note asked for once")
+	}
+	in.Notes = []AuditNote{{Slug: NoLawHelpNote, Kind: "page_note", StatementKey: "a"}}
+	if wantsHelp() != 0 {
+		t.Errorf("the help note under it: still asked for")
+	}
+	in.Notes = []AuditNote{{Slug: "change-locks-risk", Kind: "page_note", StatementKey: "a", LinksHelp: true}, {Slug: NoLawHelpNote, Kind: "page_note", StatementKey: "a"}}
+	if got := find("note-misplaced"); len(got) != 1 {
+		t.Errorf("the help note beside a warning that links to help: note-misplaced = %+v, want 1", got)
+	}
+	in.Notes = []AuditNote{{Slug: "change-locks-risk", Kind: "page_note", StatementKey: "a", LinksHelp: true}}
 	for _, f := range PageAuditChecks(in) {
 		if !f.Hint {
 			t.Errorf("the site's statement with its warning: %s: %s", f.Code, f.Detail)
