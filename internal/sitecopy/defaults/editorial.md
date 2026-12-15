@@ -13,7 +13,7 @@ We do not cite law firm websites or legal content sites. We look for the law its
 
 Sometimes a state has no law on a question. A guide says so only after we have searched for one and found nothing. Then a gray box says "No law found". The statement gives the next best source. That is the state's own guide for renters, or a legal aid group in that state. That answer is not the law, and the box says so.
 
-Some answers come from a court decision, not from a law the state passed. Those statements say "a court said". A decision from a lower court does not bind other courts. Where that matters, the guide says it.
+Some answers come from a court decision, not from a law the state passed. Those statements say "a court said". A court decision tells you what one court decided in one person's case. A judge may decide your case differently, because the facts are different. A decision from a lower court does not bind other courts. Where that matters, the guide says it.
 
 ## When a source line says "Our editorial rules"
 
