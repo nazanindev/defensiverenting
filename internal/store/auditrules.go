@@ -189,7 +189,7 @@ var Backstops = map[string]AuditConcept{
 // backstopOpen says the page still has to search the backstop of a must
 // question: the search for the question's own law is on record, no
 // statement on it rests on a statute or a ruling, and the backstop has
-// neither a statement nor a record of two searches that found nothing.
+// neither a statement nor a record of two finished searches.
 func (in AuditInput) backstopOpen(concept string) (AuditConcept, bool) {
 	b, ok := Backstops[concept]
 	if !ok || !in.isCore(concept) {
@@ -199,7 +199,10 @@ func (in AuditInput) backstopOpen(concept string) (AuditConcept, bool) {
 	if !searched || in.onLaw(concept) || firstWithConcept(in.Statements, []string{b.Slug}) >= 0 {
 		return b, false
 	}
-	return b, !in.NoLaw[b.Slug] || in.Guide[b.Slug] != ""
+	// Any finished pair of searches closes it. A guide the second search
+	// names is no ruling, and the page already says what the guide says
+	// under the must question.
+	return b, !in.NoLaw[b.Slug] && in.Guide[b.Slug] == ""
 }
 
 // onLaw says a statement on the concept rests on a statute, a regulation
@@ -463,22 +466,9 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 		if sharedStatement(s.Citations) || example[s.Key] || strings.HasPrefix(body, "For example") || courtSaid.MatchString(body) {
 			continue
 		}
-		// A guide or a legal aid page beside the ruling is not law: the
-		// rule is still the court's (decided 2026-12-14). Only a statute or
-		// a regulation beside it makes the rule the law's own.
-		rulings, law := 0, false
-		for _, c := range s.Citations {
-			switch {
-			case c.SourceKind == "court_ruling" && !quotesStatute.MatchString(c.Locator):
-				rulings++
-			case c.SourceKind == "court_ruling", SourceTier(c.SourceKind) < sourceTiers["court_ruling"]:
-				// a statute, a regulation, or a ruling that quotes the statute
-				law = true
-			}
-		}
-		if rulings > 0 && !law {
+		if restsOnRuling(s) {
 			add(AuditSources, "ruling-unsaid", i+1, false,
-				fmt.Sprintf("statement %d states a rule that rests on a court ruling, with no statute or regulation beside it, and does not say so: say a court said it, in a few words (\"A court said\", \"Courts say\"), keep the words no stronger than the ruling, and change nothing else", i+1))
+				fmt.Sprintf("statement %d states a rule that rests on a court ruling, with no law or government guide beside it, and does not say so: say a court said it, in a few words (\"A court said\", \"Courts say\"), keep the words no stronger than the ruling, and change nothing else", i+1))
 		}
 	}
 	// What a page says when no law answers a question directly (decided
@@ -1263,7 +1253,12 @@ const NoLawExample = "We looked for a law or court ruling on this and found none
 const RulingNote = "court-ruling-one-case"
 
 // restsOnRuling says the statement's rule is a court's: it cites a ruling,
-// and no statute, regulation or ruling that quotes the statute beside it.
+// and beside it only the site's own rules or a legal aid page, which are
+// not law. A statute, a regulation, a ruling that quotes the statute or a
+// government guide beside the ruling carries the statement instead: a
+// complaint procedure from an agency's guide is not a court's rule because a
+// ruling is cited with it (decided 2026-12-14). The words "a court said" and
+// the note that a ruling decides one case use this one test.
 func restsOnRuling(s AuditStatement) bool {
 	if sharedStatement(s.Citations) {
 		return false
@@ -1273,7 +1268,7 @@ func restsOnRuling(s AuditStatement) bool {
 		switch {
 		case c.SourceKind == "court_ruling" && !quotesStatute.MatchString(c.Locator):
 			rulings++
-		case c.SourceKind == "court_ruling", SourceTier(c.SourceKind) < sourceTiers["court_ruling"]:
+		case c.SourceKind == "court_ruling", SourceTier(c.SourceKind) <= sourceTiers["gov_guidance"]:
 			return false
 		}
 	}

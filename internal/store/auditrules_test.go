@@ -523,7 +523,8 @@ func TestPageAuditSpecialStatementMayRunLong(t *testing.T) {
 }
 
 // A rule whose strongest source is a court ruling says a court said it, with
-// or without a legal aid page beside the ruling. A worked example, a ruling
+// or without a legal aid page beside the ruling. A government guide beside
+// the ruling carries the statement, so it is left alone too. A worked example, a ruling
 // beside a statute, and a ruling cited because it quotes the statute are left
 // alone.
 func TestPageAuditRulingSaysSo(t *testing.T) {
@@ -542,6 +543,7 @@ func TestPageAuditRulingSaysSo(t *testing.T) {
 			{Key: "f", Body: "Say you leave 6 months early at $1,000 a month. You may owe about $2,000.", Citations: ruling},
 			{Key: "g", Body: "Your landlord must make a reasonable effort to find a new renter.", Citations: append(slices.Clone(ruling), aid)},
 			{Key: "h", Body: "Your landlord must return what is left of your deposit.", Citations: append(slices.Clone(via), aid)},
+			{Key: "j", Body: "Send a written repair request. File a complaint with the agency if it is not fixed.", Citations: append(slices.Clone(ruling), QualityCitation{SourceKind: "gov_guidance", URL: "https://agency.example.gov/1", Locator: "How To Report", Quote: "File a complaint", Checked: true})},
 			{Key: "i", Body: "Your landlord must return your deposit less what you owe.", Citations: append(slices.Clone(via), ruling...)},
 		},
 		Notes: []AuditNote{{Slug: "money-example", Kind: "tip", StatementKey: "f"}},
@@ -1112,7 +1114,11 @@ func TestBackstopQuestion(t *testing.T) {
 	if open() {
 		t.Error("two searches found no ruling: the backstop is still open")
 	}
-	in.NoLaw = nil
+	in.NoLaw, in.Guide = nil, map[string]string{"quiet-enjoyment": "the state courts' guide"}
+	if open() {
+		t.Error("the second search named only a guide: the backstop is still open")
+	}
+	in.Guide = nil
 	in.Statements = append(in.Statements, AuditStatement{Key: "b", Concept: "quiet-enjoyment", Body: "A court said a landlord who keeps coming in breaks your right to live in peace.",
 		Citations: []QualityCitation{{SourceKind: "court_ruling", URL: "https://example.gov/r"}}})
 	if open() {
