@@ -276,7 +276,7 @@ func setPageAdviceTx(ctx context.Context, tx pgx.Tx, refs []AdviceRef, by string
 				}
 				key = r.StatementKey
 			}
-			if kind == "page_note" {
+			if kind == "page_note" && !manyPlaceNotes[r.Slug] {
 				var placed bool
 				if err := tx.QueryRow(ctx, `
 					SELECT EXISTS (SELECT 1 FROM playbook_advice WHERE playbook_id = $1 AND advice_id = $2
@@ -511,3 +511,9 @@ func (pg *PG) BackedAdviceOn(ctx context.Context, playbookID int64) (map[string]
 	}
 	return out, rows.Err()
 }
+
+// manyPlaceNotes is the page notes that may sit under more than one
+// statement on a page: the note that an answer rests on a guide or on
+// legal aid alone, where two questions on one page are answered that way
+// (decided 2026-12-15). Every other page note is said once.
+var manyPlaceNotes = map[string]bool{NoLawGuideNote: true, NoLawLegalAidNote: true}

@@ -819,6 +819,13 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 				}
 			}
 		}
+		// A tip also fits beside the tip that names its step: the copy of a
+		// letter belongs with the tip that says to write one.
+		if !fits && rule.beside != "" {
+			fits = slices.ContainsFunc(in.Notes, func(o AuditNote) bool {
+				return o.Slug == rule.beside && o.StatementKey == n.StatementKey
+			})
+		}
 		if n.Slug == "answer-court-papers" && st.Concept == "default-judgment" {
 			add(AuditWarnings, "tip-misplaced", at+1, false,
 				fmt.Sprintf("the court papers tip sits under statement %d, which says what happens if the renter misses court: that statement already says it, move the tip to the statement on answering court papers", at+1))
@@ -1583,7 +1590,9 @@ type tipRule struct {
 	// sits under gives its section a step (a page note is otherwise not
 	// counted as one).
 	step bool
-	what string
+	// beside: another tip this one may sit next to, under any statement.
+	beside string
+	what   string
 }
 
 // homeFor is the statements a needed entry with says may sit under, in page
@@ -1689,9 +1698,10 @@ var tipRules = map[string]tipRule{
 		what:  "an agreement with the landlord",
 	},
 	"keep-a-record": {
-		under: regexp.MustCompile(`(?i)(complain|ask|tell|write|notice|letter|request)[^.]*\blandlord\b|\blandlord\b[^.]*(in writing|written notice)|\b(ask(ed|ing)?|request)\b[^.]*\brepairs?\b|\b(written|repair) (notice|request)\b`),
-		not:   regexp.MustCompile(`(?i)\b(file|filed|filing)\b[^.]*\b(court|answer|objection)`),
-		what:  "writing or complaining to the landlord",
+		under:  regexp.MustCompile(`(?i)(complain|ask|tell|write|notice|letter|request)[^.]*\blandlord\b|\blandlord\b[^.]*(in writing|written notice)|\b(ask(ed|ing)?|request)\b[^.]*\brepairs?\b|\b(written|repair) (notice|request)\b`),
+		not:    regexp.MustCompile(`(?i)\b(file|filed|filing)\b[^.]*\b(court|answer|objection)`),
+		beside: "ask-notice-in-writing",
+		what:   "writing or complaining to the landlord",
 	},
 }
 

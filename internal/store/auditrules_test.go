@@ -1204,3 +1204,27 @@ func TestPageAuditRulingNote(t *testing.T) {
 		t.Errorf("note on a page with no ruling statement: want it removed")
 	}
 }
+
+// The copy-of-a-letter tip fits beside the tip that says to write one.
+func TestTipFitsBesideAnother(t *testing.T) {
+	in := AuditInput{Language: "en", PageKind: "situation",
+		Statements: []AuditStatement{{Key: "a", Concept: "entry-penalties", Body: "We looked for a step before court and found none.",
+			Citations: []QualityCitation{{SourceKind: "editorial", URL: "/editorial"}}}},
+		Notes: []AuditNote{{Slug: "keep-a-record", Kind: "tip", StatementKey: "a"}}}
+	misplaced := func() int {
+		n := 0
+		for _, f := range PageAuditChecks(in) {
+			if f.Code == "tip-misplaced" && strings.Contains(f.Detail, "keep-a-record") {
+				n++
+			}
+		}
+		return n
+	}
+	if misplaced() != 1 {
+		t.Fatalf("alone under a statement that names no letter: want tip-misplaced")
+	}
+	in.Notes = append(in.Notes, AuditNote{Slug: "ask-notice-in-writing", Kind: "tip", StatementKey: "a"})
+	if misplaced() != 0 {
+		t.Errorf("beside the tip on asking in writing: still misplaced")
+	}
+}
