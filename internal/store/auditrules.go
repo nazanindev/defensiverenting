@@ -621,6 +621,12 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 		// "owes you": money a court makes the landlord pay is an award too.
 		// A statement can carry two risks: the lint names one (ending a
 		// lease, say), and the money a court awards is still a second.
+		// The note sits under the first statement that promises the money,
+		// in whichever words (decided 2026-12-15: Ohio's sat three
+		// statements below the first promise).
+		if _, ok := firstNeeding["award"]; !ok && awardOwedRe.MatchString(s.Body) {
+			firstNeeding["award"] = i
+		}
 		if w != "award" && !page.Warns["award"] && awardOwedRe.MatchString(s.Body) &&
 			!slices.Contains(voice.SaidOnceKinds(in.Language, s.Body), "award") {
 			add(AuditWarnings, "warning-missing", i+1, false,
@@ -1254,7 +1260,10 @@ var awardOwedRe = regexp.MustCompile(`(?i)\b(court|judge) can (order|make) your 
 	// that "can order twice the deposit", "make your landlord pay you",
 	// "you are owed $2,000", and "your landlord owes double".
 	`|\b(court|judge) (can|may)\b[^.]{0,60}\border your landlord to pay\b|\b(court|judge) can (also )?order (twice|double|triple|\d+ times|court costs)\b` +
-	`|\bmake your landlord pay you\b|\byou are owed \$[\d,]+|\blandlord owes (double|twice|triple|\d+ times)\b`)
+	`|\bmake your landlord pay you\b|\byou are owed \$[\d,]+|\blandlord owes (double|twice|triple|\d+ times)\b` +
+	// Found on Ohio's landlord entry page (2026-12-15): "you can ask a
+	// court for money to cover your losses".
+	`|\bask (a|the) (court|judge) for money\b|\bmoney to cover your (losses|costs)\b`)
 
 var (
 	// namesSource is a booklet or brochure named in a statement's words.

@@ -1307,3 +1307,18 @@ func TestPageAuditThinLawNote(t *testing.T) {
 		t.Errorf("one question with no law: %d misplaced, want 1", w)
 	}
 }
+
+// Money a renter asks a court for is an award, in these words too.
+func TestAwardWordings(t *testing.T) {
+	for _, s := range []string{
+		"If your landlord breaks the entry rules, you can ask a court for money to cover your losses.",
+		"You can ask the judge for money.",
+	} {
+		if !awardOwedRe.MatchString(s) {
+			t.Errorf("not seen as an award: %q", s)
+		}
+	}
+	if awardOwedRe.MatchString("Your landlord can ask a court to order you to allow entry.") {
+		t.Error("an order against the renter was seen as an award")
+	}
+}
