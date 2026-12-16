@@ -1786,7 +1786,7 @@ var introLeft = []struct {
 }{
 	{"lockouts", regexp.MustCompile(`(?i)\block(ed|s|ing)? (you )?out\b|\blockouts?\b|\bchang(e|es|ing) (the|your) locks\b`)},
 	{"utility shutoffs", regexp.MustCompile(`(?i)\bshut(s|ting)? ?offs?\b|\butilit(y|ies)\b`)},
-	{"court steps", regexp.MustCompile(`(?i)\bcourt papers\b|\bhearings?\b|\bjudgments?\b`)},
+	{"court steps", regexp.MustCompile(`(?i)\bcourt papers\b|\bhearings?\b|\bjudgments?\b|\bcourt orders? (a|the) (renter|tenant) out\b`)},
 	{"the deposit", regexp.MustCompile(`(?i)\bdeposits?\b`)},
 }
 

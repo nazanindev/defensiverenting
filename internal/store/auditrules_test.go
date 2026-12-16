@@ -808,6 +808,7 @@ func TestIntroFindings(t *testing.T) {
 		{"a number with no notice statement", "Your landlord must wait 3 days before filing.", []AuditStatement{fee}, []string{"intro-days"}},
 		{"no number, no notice statement", "This page covers late fees.", []AuditStatement{fee}, nil},
 		{"names what left the page", "This page covers late fees and lockouts.", []AuditStatement{fee}, []string{"intro-off-page"}},
+		{"names a court order the page left", "This page covers late fees and what happens when a court orders a renter out.", []AuditStatement{fee}, []string{"intro-off-page"}},
 		{"names what the page covers", "This page covers late fees and lockouts.", []AuditStatement{fee, {Key: "c", Body: "Your landlord cannot lock you out."}}, nil},
 		{"too long", strings.Repeat("word ", 61), []AuditStatement{fee}, []string{"intro-long"}},
 		{"no lines of its own", "  ", []AuditStatement{notice, fee}, []string{"intro-missing"}},
