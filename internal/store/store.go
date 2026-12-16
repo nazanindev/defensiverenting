@@ -77,11 +77,10 @@ type Store interface {
 	StatementsGoingStale(ctx context.Context, within time.Duration) ([]StaleStatement, error)
 	ListUnusedSources(ctx context.Context) ([]Source, error)
 
-	// Concepts (ADR-011) and the reference layer built on them (ADR-012)
+	// Concepts (ADR-011)
 	ListConcepts(ctx context.Context) ([]Concept, error)
 	ConceptHubTopics(ctx context.Context, language string) (map[string]string, error)
-	ListTerms(ctx context.Context, language string) ([]Term, error)
-	GetConceptPage(ctx context.Context, slug, language string) (ConceptPageData, error)
+	ConceptTopic(ctx context.Context, slug, language string) (string, error)
 	// Rules pages, coverage records and gaps (ADR-028 D4, D5, D9).
 	RulesAnswers(ctx context.Context, jurisdictionID int64, rulesTopicSlug, language string, drafts bool) ([]RulesAnswer, error)
 	RulesGaps(ctx context.Context, jurisdictionSlug string) ([]PlaceGaps, error)

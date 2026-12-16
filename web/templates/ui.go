@@ -26,7 +26,6 @@ var uiStrings = map[string]map[string]string{
 	"your-location":      {"en": "Your location", "es": "Su lugar"},
 	"you-rent-in":        {"en": "You rent in", "es": "Usted renta en"},
 	"go":                 {"en": "Go", "es": "Ir"},
-	"header-terms":       {"en": "Legal terms", "es": "Términos legales"},
 	"footer-promise":     {"en": "Each answer links to where it comes from. We check those sources every week.", "es": "Cada respuesta enlaza a su origen. Revisamos esas fuentes cada semana."},
 	"footer-guides":      {"en": "Guides", "es": "Guías"},
 	"footer-about-us":    {"en": "About us", "es": "Quiénes somos"},

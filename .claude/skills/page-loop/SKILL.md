@@ -35,6 +35,23 @@ A page where nothing fails and only a read is left (statements the reader has no
 3. **A person passes the pilot** on the topic's screen. Until then a claim on any other place is refused. No command passes a pilot.
 4. **The rest**, five pages a run. A second claim in a state is refused: agents on one state share a source site.
 
+## The numbers of a topic
+
+When a page is ready, the main session files its numbers in `rule_values` (ADR-034). The question pages with a 50-state table will be built from them (ADR-020). The page agents do not do this.
+
+1. `bin/prod triage shape <topic>` marks the questions that take a number: `days` or `days_where_set`. A topic may have others, such as late fees.
+2. `bin/prod triage values list -concept <slug>` shows what is stored. `bin/prod triage values input <slug>` gives the tagged statements with their stored quotes.
+3. Write a JSON list. Each row has `place`, `concept`, `kind` (`days`, `dollars`, `months_of_rent`, `percent`, `count`), `value`, `url`, `locator` and `quote`. Add `condition` for any case but the base one.
+4. `bin/prod triage values <file.json>`, read it, then again with `-apply`. Filing the same place, concept and condition replaces the row.
+
+Rules:
+
+- Use only statements the reader passed. File a number only when the stored quote itself states it, and copy the quote exactly. The command does not check that the number is in the quote.
+- Hours go in as days only when they convert exactly. Say "24 hours" in `note`.
+- Where the law gives no number, file nothing. "No law found" stays in the coverage records.
+
+A topic is finished when every ready page has its numbers.
+
 ## Before the next topic
 
 What the first full topic (Breaking a Lease, finished 2026-12-11) showed. Do these before the pilot.

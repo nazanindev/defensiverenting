@@ -36,8 +36,8 @@
       {{range .Results}}
       <li class="search-result">
         {{if eq .Type "term"}}
-          <a class="result-title" href="/c/{{.TermSlug}}">{{.TermName}}</a>
-          <span class="result-meta">Legal term</span>
+          <a class="result-title" href="/t/{{.TopicSlug}}{{if $.JurisdictionSlug}}?j={{$.JurisdictionSlug}}{{end}}">{{.TermName}}</a>
+          <span class="result-meta">Topic</span>
         {{else if eq .Type "playbook"}}
           <a class="result-title" href="{{.Path}}">{{.PlaybookTitle}}</a>
           <span class="result-meta">Guide · {{.JurisdictionSlug}}</span>

@@ -42,9 +42,8 @@ type stubStore struct {
 	// topic hub where that claim is localized (ADR-011 D4, amended).
 	conceptHubTopics map[string]string
 
-	// terms and conceptPage feed the reference layer (ADR-012).
-	terms       []store.Term
-	conceptPage store.ConceptPageData
+	// conceptTopics is where each retired /c/ address redirects.
+	conceptTopics map[string]string
 
 	// topicCoverage, when non-nil, restricts which jurisdiction IDs
 	// GetNearestTopicJurisdiction treats as having a published guide. Nil (the
@@ -98,15 +97,11 @@ func (s *stubStore) ConceptHubTopics(_ context.Context, _ string) (map[string]st
 	return s.conceptHubTopics, nil
 }
 
-func (s *stubStore) ListTerms(_ context.Context, _ string) ([]store.Term, error) {
-	return s.terms, nil
-}
-
-func (s *stubStore) GetConceptPage(_ context.Context, slug, _ string) (store.ConceptPageData, error) {
-	if s.conceptPage.Concept.Slug != slug {
-		return store.ConceptPageData{}, store.ErrNotFound
+func (s *stubStore) ConceptTopic(_ context.Context, slug, _ string) (string, error) {
+	if topic, ok := s.conceptTopics[slug]; ok {
+		return topic, nil
 	}
-	return s.conceptPage, nil
+	return "", store.ErrNotFound
 }
 
 func (s *stubStore) RulesAnswers(context.Context, int64, string, string, bool) ([]store.RulesAnswer, error) {
@@ -444,9 +439,8 @@ func TestPlaybookHandler_localHelpPageDoesNotLinkToItself(t *testing.T) {
 }
 
 // A national statement tagged with a concept renders its anchor and points
-// the reader at the term's own reference page, which states the claim per
-// place inline (ADR-012, superseding the ADR-011 D4 hub link for English).
-// The link still renders only when the claim is localized somewhere. A
+// the reader at the topic page where the claim is localized (ADR-011 D4).
+// The link renders only when the claim is localized somewhere. A
 // statement referencing a whole topic (D7) instead links to that topic's hub
 // with the full-guides line. A statement with neither gets no link.
 func TestPlaybookHandler_nationalStatementTagLinks(t *testing.T) {
@@ -500,8 +494,8 @@ func TestPlaybookHandler_nationalStatementTagLinks(t *testing.T) {
 	if !strings.Contains(body, `id="retaliation-protection"`) {
 		t.Error("concept-tagged statement must render its concept slug as an anchor")
 	}
-	if !strings.Contains(body, `href="/c/retaliation-protection"`) {
-		t.Error("concept-tagged national statement must link to the term's reference page")
+	if !strings.Contains(body, `href="/t/security-deposits"`) {
+		t.Error("concept-tagged national statement must link to the topic page that localizes it")
 	}
 	if !strings.Contains(body, `href="/t/repairs-and-habitability"`) {
 		t.Error("topic-referencing statement must link to the referenced topic's hub")
@@ -567,210 +561,30 @@ func TestPlaybookHandler_statementTrustLine(t *testing.T) {
 	}
 }
 
-// The reference layer (ADR-012): /c/{slug} assembles the national definition
-// and every place's answer from published statements, each linking home at
-// its concept anchor; /terms indexes them; the homepage lists terms the
-// national pages define.
-func TestConceptPage_definitionAndLocalAnswers(t *testing.T) {
-	checked := time.Date(2026, 8, 21, 0, 0, 0, 0, time.UTC)
+// The concept pages came down (ADR-020). An old address goes to the topic page
+// that covers the concept, with the reader's place when it is a real one.
+func TestConceptRedirect(t *testing.T) {
 	stub := &stubStore{
-		conceptPage: store.ConceptPageData{
-			Concept: store.Concept{Slug: "notice-to-quit", Name: "Notice to quit", TopicSlug: "eviction-defense"},
-			// Two national statements share the tag: both belong under the
-			// general rule, never under "where you live".
-			National: []store.ConceptInstance{
-				{
-					Jurisdiction: store.Jurisdiction{Kind: "country", Name: "United States", Slug: "united-states"},
-					TopicSlug:    "eviction-defense",
-					Statement: store.CitedStatement{
-						ID: 1, BodyMD: "Before an eviction, your landlord must give you a notice to quit.",
-						ConceptSlug: "notice-to-quit",
-						Citations: []store.CitationWithSource{{
-							SourceID: 1, SourceURL: "https://example.gov", Publisher: "HUD", SourceKind: "gov_guidance", CheckedAt: &checked,
-						}},
-					},
-				},
-				{
-					Jurisdiction: store.Jurisdiction{Kind: "country", Name: "United States", Slug: "united-states"},
-					TopicSlug:    "eviction-defense",
-					Statement: store.CitedStatement{
-						ID: 3, BodyMD: "The notice must say why the landlord wants you out.",
-						ConceptSlug: "notice-to-quit",
-						Citations: []store.CitationWithSource{{
-							SourceID: 1, SourceURL: "https://example.gov", Publisher: "HUD", SourceKind: "gov_guidance", CheckedAt: &checked,
-						}},
-					},
-				},
-			},
-			Local: []store.ConceptInstance{{
-				Jurisdiction: store.Jurisdiction{Kind: "city", Name: "Pittsburgh", Slug: "pittsburgh", ParentSlug: "pennsylvania"},
-				TopicSlug:    "eviction-defense",
-				Statement: store.CitedStatement{
-					ID: 2, BodyMD: "The notice must give you 10 days to move out.",
-					ConceptSlug: "notice-to-quit",
-					Citations: []store.CitationWithSource{{
-						SourceID: 2, SourceURL: "https://pa.gov/law", Publisher: "PA General Assembly", SourceKind: "statute", CheckedAt: &checked,
-					}},
-				},
-			}},
-		},
-	}
-
-	r := chi.NewRouter()
-	handlers.Browse(r, stub, logger())
-	req := httptest.NewRequest(http.MethodGet, "/c/notice-to-quit", nil)
-	rec := httptest.NewRecorder()
-	r.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200", rec.Code)
-	}
-	body := rec.Body.String()
-	if !strings.Contains(body, "The general rule") || !strings.Contains(body, "notice to quit") {
-		t.Error("page must lead with the general rule from the national statement")
-	}
-	if !strings.Contains(body, "Pittsburgh") || !strings.Contains(body, "10 days") {
-		t.Error("page must carry each place's own answer")
-	}
-	if !strings.Contains(body, `/j/pennsylvania/pittsburgh/eviction-defense#notice-to-quit`) {
-		t.Error("each answer must link home at its concept anchor")
-	}
-	if !strings.Contains(body, "Sources checked August 21, 2026") {
-		t.Error("entries must carry the trust line they earn on their own pages")
-	}
-	if !strings.Contains(body, "why the landlord wants you out") {
-		t.Error("a second national statement sharing the tag must render under the general rule")
-	}
-	if got := strings.Count(body, `class="concept-place"`); got != 1 {
-		t.Errorf("%d place headings under the local section, want 1 — a national statement must never appear under where-you-live", got)
-	}
-
-	// An unknown or content-less concept has no page.
-	req = httptest.NewRequest(http.MethodGet, "/c/no-such-term", nil)
-	rec = httptest.NewRecorder()
-	r.ServeHTTP(rec, req)
-	if rec.Code != http.StatusNotFound {
-		t.Errorf("unknown concept: status = %d, want 404", rec.Code)
-	}
-}
-
-// ADR-020 D3: ?j= answers for one place first, walking up the chain the way
-// the topic hub does; a place with nothing up its chain, or a state the
-// table does not know, is named and told so (D7); the bare page asks.
-func TestConceptPage_answersForThePlaceFirst(t *testing.T) {
-	entry := func(j store.Jurisdiction, id int64, body string) store.ConceptInstance {
-		return store.ConceptInstance{Jurisdiction: j, TopicSlug: "security-deposits", Statement: store.CitedStatement{
-			ID: id, BodyMD: body, ConceptSlug: "deposit-cap",
-			Citations: []store.CitationWithSource{{SourceID: id, SourceURL: "https://example.gov", Publisher: "X", SourceKind: "statute"}},
-		}}
-	}
-	pa := store.Jurisdiction{ID: 10, Kind: "state", Name: "Pennsylvania", Slug: "pennsylvania"}
-	pgh := store.Jurisdiction{ID: 11, Kind: "city", Name: "Pittsburgh", Slug: "pittsburgh", ParentSlug: "pennsylvania", ParentName: "Pennsylvania"}
-	erie := store.Jurisdiction{ID: 12, Kind: "city", Name: "Erie", Slug: "erie", ParentSlug: "pennsylvania", ParentName: "Pennsylvania"}
-	ma := store.Jurisdiction{ID: 13, Kind: "state", Name: "Massachusetts", Slug: "massachusetts"}
-	stub := &stubStore{
-		jurisdictions: []store.Jurisdiction{pa, pgh, erie, ma},
-		conceptPage: store.ConceptPageData{
-			Concept: store.Concept{Slug: "deposit-cap", Name: "Security deposit cap", TopicSlug: "security-deposits"},
-			Local: []store.ConceptInstance{
-				entry(store.Jurisdiction{Kind: "city", Name: "Boston", Slug: "boston", ParentSlug: "massachusetts"}, 1, "Boston: one month."),
-				entry(pa, 2, "Pennsylvania: two months in year one."),
-				entry(pgh, 3, "Pittsburgh: two months in year one."),
-			},
-		},
+		jurisdictions: []store.Jurisdiction{{ID: 1, Kind: "state", Name: "Ohio", Slug: "ohio"}},
+		conceptTopics: map[string]string{"deposit-cap": "security-deposits"},
 	}
 	r := chi.NewRouter()
 	handlers.Browse(r, stub, logger())
-	get := func(path string) string {
-		req := httptest.NewRequest(http.MethodGet, path, nil)
+	for _, c := range []struct {
+		path, to string
+		code     int
+	}{
+		{"/c/deposit-cap", "/t/security-deposits", http.StatusMovedPermanently},
+		{"/c/deposit-cap?j=ohio", "/t/security-deposits?j=ohio", http.StatusMovedPermanently},
+		{"/c/deposit-cap?j=nowhere", "/t/security-deposits", http.StatusMovedPermanently},
+		{"/c/no-such-term", "", http.StatusNotFound},
+		{"/terms", "/", http.StatusMovedPermanently},
+	} {
 		rec := httptest.NewRecorder()
-		r.ServeHTTP(rec, req)
-		if rec.Code != http.StatusOK {
-			t.Fatalf("%s: status = %d, want 200", path, rec.Code)
+		r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, c.path, nil))
+		if rec.Code != c.code || rec.Header().Get("Location") != c.to {
+			t.Errorf("%s: got %d to %q, want %d to %q", c.path, rec.Code, rec.Header().Get("Location"), c.code, c.to)
 		}
-		return rec.Body.String()
-	}
-
-	body := get("/c/deposit-cap")
-	if !strings.Contains(body, "Where do you rent?") || !strings.Contains(body, "Every place we cover") {
-		t.Error("bare page must ask for the place and list every place open")
-	}
-	if !strings.Contains(body, `<option value="wyoming"`) {
-		t.Error("the picker must list every state, not only covered ones")
-	}
-
-	body = get("/c/deposit-cap?j=pittsburgh")
-	if !strings.Contains(body, "Where you live: Pittsburgh") {
-		t.Error("a covered city must get its own answer first")
-	}
-	if strings.Index(body, "Pittsburgh: two months") > strings.Index(body, "Boston: one month") {
-		t.Error("the reader's answer must come before the other places")
-	}
-	if !strings.Contains(body, "Other places we cover") || strings.Count(body, "Pittsburgh: two months") != 1 {
-		t.Error("the rest folds under other places and the reader's row is not repeated")
-	}
-	if !strings.Contains(body, "Not your place? Pick another.") {
-		t.Error("an answered page offers the way back to the picker")
-	}
-
-	body = get("/c/deposit-cap?j=erie")
-	if !strings.Contains(body, "Where you live: Pennsylvania") {
-		t.Error("a city with no row must fall up to its state's answer")
-	}
-
-	body = get("/c/deposit-cap?j=massachusetts")
-	if !strings.Contains(body, "We do not have the rule for Massachusetts yet") {
-		t.Error("a known place with nothing up its chain is told so, not shown other cities as its answer")
-	}
-	if !strings.Contains(body, `<option value="massachusetts" selected>`) {
-		t.Error("the picker marks the reader's state")
-	}
-
-	body = get("/c/deposit-cap?j=ohio")
-	if !strings.Contains(body, "We do not have the rule for Ohio yet") || !strings.Contains(body, `href="/contact"`) {
-		t.Error("a state the table does not know is still named and offered the ask-us link")
-	}
-
-	body = get("/c/deposit-cap?j=nowhere")
-	if !strings.Contains(body, "Where do you rent?") {
-		t.Error("an unknown slug is ignored and the page asks")
-	}
-}
-
-func TestTermsIndexAndHomepageSection(t *testing.T) {
-	stub := &stubStore{
-		terms: []store.Term{
-			{Slug: "notice-to-quit", Name: "Notice to quit", TopicSlug: "eviction-defense", Blurb: "The letter that starts an eviction.", HasNational: true, Localized: 3},
-			{Slug: "small-claims-court", Name: "Small claims court", TopicSlug: "renting-fundamentals", Blurb: "A low cost court for money disputes.", Localized: 2},
-		},
-	}
-	r := chi.NewRouter()
-	handlers.Browse(r, stub, logger())
-
-	req := httptest.NewRequest(http.MethodGet, "/terms", nil)
-	rec := httptest.NewRecorder()
-	r.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("/terms status = %d, want 200", rec.Code)
-	}
-	body := rec.Body.String()
-	if !strings.Contains(body, `href="/c/notice-to-quit"`) || !strings.Contains(body, "The letter that starts an eviction.") {
-		t.Error("/terms must list every term with its blurb")
-	}
-	if !strings.Contains(body, `href="/c/small-claims-court"`) {
-		t.Error("/terms must include terms without a national definition")
-	}
-
-	// The homepage lists only terms a national page defines (ADR-012 D3).
-	req = httptest.NewRequest(http.MethodGet, "/", nil)
-	rec = httptest.NewRecorder()
-	r.ServeHTTP(rec, req)
-	body = rec.Body.String()
-	if !strings.Contains(body, "Legal terms, explained") || !strings.Contains(body, `href="/c/notice-to-quit"`) {
-		t.Error("homepage must carry the reference section with nationally defined terms")
-	}
-	if strings.Contains(body, `href="/c/small-claims-court"`) {
-		t.Error("homepage must not list terms with no national definition")
 	}
 }
 

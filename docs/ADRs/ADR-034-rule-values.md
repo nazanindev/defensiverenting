@@ -64,6 +64,8 @@ The 50-state table on a concept page (ADR-020, deferred) is one query over `rule
 
 Rendering the number in words follows site copy: "30 days", "two months' rent", "no limit" never appears because no-limit is not a row. A deferred detail: the condition column reads as the question's own words, not the statute's.
 
+**Amendment (2026-12-15).** The concept pages redirect to topic pages until this table exists (ADR-020 amendment). The backfill of D7 is no longer a pass of its own: each topic files its numbers as its pages finish the page loop.
+
 ### D6. A change reaches the number and the prose together
 
 When a source drifts, the checker files one drift finding on the citation. The rule value and the statement both carry that citation, so one finding lists both. The review agent (ADR-021) proposes the new value and the edited sentence as one proposal. ApplyProposal refuses to apply a value change while the D4 check would fail on a published statement in that place, and refuses a prose change that would disagree with an unchanged row. A person can still override by editing the row first; the gate protects against half-applied changes, not against people.

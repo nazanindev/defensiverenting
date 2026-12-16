@@ -2,8 +2,26 @@
 
 | | |
 |---|---|
-| Status | Partly shipped 2026-09-17: D3 (place first) and D5 (plain definitions, migration 000042). D1 classification approved 2026-09-17, columns not yet added. D2, D4, D6, D7 wait for every state to have published guides. |
+| Status | Pages taken down 2026-12-15, see the amendment. Before that: D3 (place first) and D5 (plain definitions, migration 000042) shipped 2026-09-17. The target shape is D2, D6 and D7. |
 | Date | 2026-09-17 |
+
+## Amendment (2026-12-15): the pages redirect until each one has an answer
+
+The concept pages came down. Each one was a long list of statements copied word for word from the guides, so search engines had no reason to index it and a renter had no short answer.
+
+For now:
+
+- `/c/{slug}` redirects to the topic page that covers the concept. That is the concept's own topic when a published page there carries it, else the topic where it is published for the most places. A place in `?j=` goes along.
+- `/c/{slug}` for a concept nothing published carries is a 404. `/terms` redirects to the homepage.
+- The homepage section, the footer link and the sitemap entries are gone. Links from national guides and search results go to the topic page.
+- Concept tags, questions and definitions stay. The page loop, the coverage records and the rule values use them.
+
+Later, one question at a time:
+
+- A question with one answer per place gets its page back at the same `/c/{slug}` address: the question as the title, a short answer, and a table of every state (D2, D6, D7). The table reads `rule_values` and the coverage records (ADR-034 D5).
+- A question is ready when the table can say something true for every state: a number, no law found, or not checked.
+- The numbers come from the page loop. Each topic files its own as its pages finish.
+- A concept with no single answer per place, such as quiet enjoyment or legal aid, keeps redirecting.
 
 ## Context
 

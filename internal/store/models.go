@@ -169,47 +169,6 @@ type Concept struct {
 	Position int
 }
 
-// Term is one row of the reference layer (ADR-012): a concept that has at
-// least one published tagged statement, with a blurb derived from its
-// national definition when one exists.
-type Term struct {
-	Slug      string
-	Name      string
-	TopicSlug string
-	// Blurb is the registry definition (migration 000024), falling back to
-	// the first sentence of the national tagged statement for any concept the
-	// registry has not glossed yet.
-	Blurb string
-	// HasNational reports whether the national page states the claim — the
-	// condition for appearing on the homepage's reference list (ADR-012 D3).
-	HasNational bool
-	// Localized counts the non-national places whose published page carries
-	// the concept.
-	Localized int
-}
-
-// ConceptInstance is one place's published statement for a concept, with
-// enough context to link back to the statement's own page at its anchor.
-type ConceptInstance struct {
-	Jurisdiction Jurisdiction
-	TopicSlug    string
-	Statement    CitedStatement
-}
-
-// ConceptPageData is everything /c/{slug} renders (ADR-012 D1): every
-// published national statement carrying the concept (statements may share a
-// tag, so this is a slice — a second national statement is more of the
-// general rule, never a "where you live" entry), and every published
-// localized instance.
-type ConceptPageData struct {
-	Concept  Concept
-	National []ConceptInstance
-	Local    []ConceptInstance
-	// NoLaw lists places where the law was searched and none found
-	// (ADR-028 D5), each without a published statement of its own.
-	NoLaw []CoverageRecord
-}
-
 // SourceUsage is one source's citation structure across the whole site
 // (ADR-011 D6): the same page cited under different statutes is one source
 // with several locators, and this row is what makes that visible.
@@ -353,9 +312,8 @@ type StatementNote struct {
 
 type SearchResult struct {
 	Type string // "statement"|"playbook"|"term"
-	// TermSlug/TermName carry a "term" result: a registry concept whose
-	// reference page answers the query (ADR-012 D4).
-	TermSlug         string
+	// TermName carries a "term" result: a registry concept the query names.
+	// TopicSlug is then the topic page that covers it.
 	TermName         string
 	StatementID      *int64
 	PlaybookSlug     string

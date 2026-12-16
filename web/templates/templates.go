@@ -362,65 +362,7 @@ type IndexPage struct {
 	CityCount      int
 	StateSlugs     []string      // states with statewide guides of their own
 	Topics         []store.Topic // topics with >=1 published playbook, shown as situations
-	// Terms is the homepage's reference section (ADR-012 D3): concepts the
-	// national pages define, so the list grows with editorial output.
-	Terms          []store.Term
-	TermCount      int         // every term /terms lists, for the "All N terms" link
-	StructuredData template.JS // JSON-LD WebSite + Organization schema, pre-marshaled
-}
-
-// TermsPage is /terms: the crawlable index of the reference layer (ADR-012 D2).
-type TermsPage struct {
-	Terms []store.Term
-}
-
-// ConceptPage is /c/{slug}: one legal term defined by the national statement
-// and answered by every covered place, assembled from published verified
-// statements (ADR-012 D1).
-type ConceptPage struct {
-	Slug      string
-	Name      string
-	TopicSlug string
-	// Definition is the registry's plain-language gloss, shown as the lede.
-	Definition  string
-	Description string
-	// National holds every national statement carrying the concept — tags may
-	// be shared, and a second national statement is more of the general rule,
-	// never a "where you live" entry.
-	National []ConceptEntry
-	Local    []ConceptEntry
-
-	// The reader's place (ADR-020 D3), resolved server-side from ?j= and
-	// walked up the chain: the city's own statement, else its state's.
-	// PlaceName is set whenever ?j= named a real place, covered or not;
-	// Yours is nil and Uncovered true when nothing up the chain has a
-	// statement. Others is Local minus Yours. States feeds the picker and
-	// marks the reader's state when known.
-	PlaceName string
-	PlaceSlug string
-	Yours     *ConceptEntry
-	Uncovered bool
-	Others    []ConceptEntry
-	States    []StateOption
-}
-
-// ConceptEntry is one place's statement on a concept page, carrying the same
-// chips and trust line the statement shows on its own page, plus the link
-// back to it at its anchor.
-type ConceptEntry struct {
-	PlaceName string
-	PlaceKind string // country|state|city
-	PlaceSlug string // jurisdiction slug, for the client-side place filter
-	PagePath  string // the statement's home page, at its concept anchor
-	BodyHTML  template.HTML
-	Citations []CitationChip
-	CheckedOn string
-	// NoLaw is the dated "we did not find a law" line (ADR-028 D5), set
-	// instead of a statement when the law was searched and not found.
-	NoLaw string
-	// Warning is the home page's risk note this statement relies on
-	// (ADR-016 A3), shown with it here.
-	Warning template.HTML
+	StructuredData template.JS   // JSON-LD WebSite + Organization schema, pre-marshaled
 }
 
 // ScopeSearch is the model for the shared search-with-location control.
@@ -730,7 +672,7 @@ type RulesEntry struct {
 	// Heading is the concept's question with the place added ("How much can
 	// my landlord charge for a deposit in Ohio?").
 	Heading string
-	// Anchor is the concept slug, so /c/ pages and other guides deep-link.
+	// Anchor is the concept slug, so other guides deep-link.
 	Anchor      string
 	ConceptPath string
 	// Statement is the answer, nil when the law was searched and not found.
@@ -1013,10 +955,6 @@ func Render(w io.Writer, page any) error {
 		return tmpl.ExecuteTemplate(w, "playbook.html", p)
 	case SearchPage:
 		return tmpl.ExecuteTemplate(w, "search.html", p)
-	case TermsPage:
-		return tmpl.ExecuteTemplate(w, "terms.html", p)
-	case ConceptPage:
-		return tmpl.ExecuteTemplate(w, "concept.html", p)
 	case SitePage:
 		return tmpl.ExecuteTemplate(w, "page.html", p)
 	case ReportPage:

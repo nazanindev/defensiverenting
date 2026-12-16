@@ -127,15 +127,15 @@ func (pg *PG) RemoveCoverageRecord(ctx context.Context, jurisdictionSlug, concep
 	return tag.RowsAffected() > 0, nil
 }
 
-// coverageRecords lists records, filtered by place or concept (0 = any).
-func (pg *PG) coverageRecords(ctx context.Context, jurisdictionID, conceptID int64) ([]CoverageRecord, error) {
+// coverageRecords lists records, for one place (0 = every place).
+func (pg *PG) coverageRecords(ctx context.Context, jurisdictionID int64) ([]CoverageRecord, error) {
 	rows, err := pg.pool.Query(ctx, `
 		SELECT j.id, j.name, j.slug, c.slug, r.sources_checked, r.note, r.checked_by, r.checked_at
 		FROM coverage_records r
 		JOIN jurisdictions j ON j.id = r.jurisdiction_id
 		JOIN concepts c ON c.id = r.concept_id
-		WHERE ($1 = 0 OR r.jurisdiction_id = $1) AND ($2 = 0 OR r.concept_id = $2)
-		ORDER BY j.name, c.position, c.slug`, jurisdictionID, conceptID)
+		WHERE ($1 = 0 OR r.jurisdiction_id = $1)
+		ORDER BY j.name, c.position, c.slug`, jurisdictionID)
 	if err != nil {
 		return nil, err
 	}
@@ -155,7 +155,7 @@ func (pg *PG) coverageRecords(ctx context.Context, jurisdictionID, conceptID int
 // ListCoverageRecords returns every record, oldest check first, for the
 // weekly check to list (D5).
 func (pg *PG) ListCoverageRecords(ctx context.Context) ([]CoverageRecord, error) {
-	return pg.coverageRecords(ctx, 0, 0)
+	return pg.coverageRecords(ctx, 0)
 }
 
 // RulesAnswer is where one concept stands in one place (D9 step 2): a
@@ -295,7 +295,7 @@ func (pg *PG) RulesAnswers(ctx context.Context, jurisdictionID int64, rulesTopic
 		}
 	}
 
-	records, err := pg.coverageRecords(ctx, jurisdictionID, 0)
+	records, err := pg.coverageRecords(ctx, jurisdictionID)
 	if err != nil {
 		return nil, err
 	}

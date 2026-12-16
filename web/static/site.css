@@ -552,32 +552,6 @@ div.statement-list > .statement-item { padding: 18px 0; border-bottom: 1px solid
 
 /* ── Reference layer (ADR-012): term lists and concept pages ───── */
 
-/* Reference pages breathe on their own. main.wrap carries no vertical
-   padding — hero sections supply it on the guide pages — so without this
-   the breadcrumb sits against the sticky header, the sections against each
-   other, and the report link against the footer. The h1 also steps down
-   from the hero clamp: these are utility pages, and a 3.8rem "Rent control /
-   rent stabilization" is a wall, not a title. */
-.reference-main { padding-top: 32px; padding-bottom: 72px; }
-.reference-main h1 { font-size: clamp(1.9rem, 1.8vw + 1.2rem, 2.6rem); margin-bottom: 10px; }
-.reference-main .lede { margin-bottom: 40px; }
-.reference-main section { margin-bottom: 48px; }
-.reference-main section:last-of-type { margin-bottom: 0; }
-.reference-main .report-link { margin-top: 44px; }
-
-/* Terms are a list, not a card grid: one term per row, name leading, the
-   blurb trailing in the quiet ink so scanning the names stays fast. */
-.term-list { list-style: none; padding: 0; margin: 0; }
-.term-item { padding: 10px 0; border-bottom: 1px solid var(--line, #e8dede); }
-.term-item:last-child { border-bottom: none; }
-.term-name { font-weight: 600; color: var(--brand, #9b2335); text-decoration: none; }
-.term-name:hover { text-decoration: underline; }
-.term-blurb { display: block; margin-top: 2px; font-size: .92rem; color: var(--ink-soft, #6b5555); max-width: 70ch; }
-.term-all { margin-top: 12px; }
-.term-all a { color: var(--accent); font-weight: 600; text-decoration: none; }
-.term-all a:hover { text-decoration: underline; }
-.concept-place { font-size: 1.1rem; margin-bottom: 8px; }
-
 /* The per-statement trust line: quiet, factual, and only present when every
    quoted source was confirmed live. It reads as provenance, not decoration —
    the smallest thing on the card on purpose, because it matters but never
@@ -1543,24 +1517,6 @@ input:focus-visible,
 .helpful-ask button[value="yes"] { background: var(--accent); color: #fff; }
 .helpful-ask button:hover { background: var(--accent-dark); border-color: var(--accent-dark); color: #fff; }
 
-
-/* Concept-page place filter (progressive enhancement; hidden until JS runs) */
-/* ADR-020 D3: the state picker and the fold behind the reader's answer. The
-   picker borrows the scope select so the two location controls match. */
-.concept-picker { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 4px; }
-.concept-picker .scope-select { flex: 1 1 220px; max-width: 320px; }
-.concept-picker button {
-  background: var(--accent); color: white; border: 0; border-radius: 10px;
-  padding: 10px 18px; font: inherit; font-weight: 600; cursor: pointer;
-}
-.concept-switch { margin: 14px 0 0; font-size: .95rem; }
-.concept-switch a { color: var(--accent); text-decoration: none; }
-.concept-switch a:hover { text-decoration: underline; }
-.concept-others summary { cursor: pointer; list-style: none; }
-.concept-others summary::-webkit-details-marker { display: none; }
-.concept-others summary::after { content: " ▸"; color: var(--ink-soft); }
-.concept-others[open] summary::after { content: " ▾"; }
-.concept-others[open] summary { margin-bottom: 16px; }
 
 /* ── Where do you rent? (/locations) ───────────────────── */
 

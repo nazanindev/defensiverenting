@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"net/http"
 	"regexp"
-	"sort"
 	"strings"
 	"time"
 
@@ -36,8 +35,7 @@ type browseStore interface {
 	ResolveJurisdictionAlias(ctx context.Context, alias string) (store.Jurisdiction, error)
 	ResolveTopicAlias(ctx context.Context, alias string) (store.Topic, error)
 	ConceptHubTopics(ctx context.Context, language string) (map[string]string, error)
-	ListTerms(ctx context.Context, language string) ([]store.Term, error)
-	GetConceptPage(ctx context.Context, slug, language string) (store.ConceptPageData, error)
+	ConceptTopic(ctx context.Context, slug, language string) (string, error)
 	HiddenStatements(ctx context.Context, ids []int64) (map[int64]string, error)
 	RulesAnswers(ctx context.Context, jurisdictionID int64, rulesTopicSlug, language string, drafts bool) ([]store.RulesAnswer, error)
 }
@@ -94,11 +92,12 @@ func Browse(r chi.Router, db browseStore, logger *slog.Logger) {
 	r.Get("/", index(db, logger))
 	r.Get("/locations", locations(db, logger))
 	r.Get("/go", goPlace(db, logger))
-	// The reference layer (ADR-012): English-only like the rest of the site
-	// chrome (ADR-007 D2); Spanish pages assemble themselves the same way
-	// once Spanish statements carry tags.
-	r.Get("/terms", termsIndex(db, logger))
-	r.Get("/c/{concept}", conceptPage(db, logger))
+	// The concept pages came down 2026-12-15 (ADR-020). Their addresses
+	// redirect until a question has its own short answer and state table.
+	r.Get("/terms", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/", http.StatusMovedPermanently)
+	})
+	r.Get("/c/{concept}", conceptRedirect(db, logger))
 	r.Get("/api/coverage", coverage(db, logger))
 	r.Get(AuthorsPath, authors)
 	r.Get(ReviewerPath, func(w http.ResponseWriter, r *http.Request) {
@@ -266,9 +265,6 @@ func canonicalTopic(ctx context.Context, db browseStore, slug string) string {
 	return slug
 }
 
-// homeTerms is how many legal terms the homepage shows.
-const homeTerms = 8
-
 func index(db browseStore, logger *slog.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		jurisdictions, err := db.ListPublishedCityJurisdictions(r.Context())
@@ -283,31 +279,8 @@ func index(db browseStore, logger *slog.Logger) http.HandlerFunc {
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
 		}
-		// The reference section lists terms the national pages define
-		// (ADR-012 D3), capped at homeTerms so the homepage stays a fixed
-		// size as the reference layer grows; /terms has the rest. The ones
-		// shown are those the most places give their own answer for. A
-		// lookup failure degrades the section away rather than 500ing the
-		// homepage.
-		var terms []store.Term
-		termCount := 0
-		if all, terr := db.ListTerms(r.Context(), "en"); terr == nil {
-			termCount = len(all)
-			for _, t := range all {
-				if t.HasNational {
-					terms = append(terms, t)
-				}
-			}
-			sort.SliceStable(terms, func(i, j int) bool { return terms[i].Localized > terms[j].Localized })
-			if len(terms) > homeTerms {
-				terms = terms[:homeTerms]
-			}
-			sort.SliceStable(terms, func(i, j int) bool { return terms[i].Name < terms[j].Name })
-		} else {
-			logger.ErrorContext(r.Context(), "list terms", slog.Any("err", terr))
-		}
 		// States with statewide guides of their own become selectable scope
-		// choices. Best-effort like the terms lookup: losing them costs the
+		// choices. Best-effort: losing them costs the
 		// statewide options, not the homepage.
 		groups := tmpl.GroupByState(jurisdictions)
 		if states, serr := db.ListPublishedStateJurisdictions(r.Context()); serr == nil {
@@ -326,122 +299,35 @@ func index(db browseStore, logger *slog.Logger) http.HandlerFunc {
 			CityCount:      len(jurisdictions),
 			StateSlugs:     stateSlugs,
 			Topics:         topics,
-			Terms:          terms,
-			TermCount:      termCount,
 			StructuredData: siteSchema(),
 		})
 	}
 }
 
-// termsIndex serves /terms: every concept the published corpus carries, with
-// its blurb — the crawlable index of the reference layer (ADR-012 D2), as
-// /locations is for places.
-func termsIndex(db browseStore, logger *slog.Logger) http.HandlerFunc {
+// conceptRedirect sends an old /c/{slug} address to the topic page that covers
+// the concept. A known place in ?j= goes along, and the topic page resolves it.
+func conceptRedirect(db browseStore, logger *slog.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		terms, err := db.ListTerms(r.Context(), "en")
+		topic, err := db.ConceptTopic(r.Context(), chi.URLParam(r, "concept"), "en")
+		if errors.Is(err, store.ErrNotFound) {
+			render(w, r, http.StatusNotFound, tmpl.NotFoundPage{Language: "en"})
+			return
+		}
 		if err != nil {
-			logger.ErrorContext(r.Context(), "list terms", slog.Any("err", err))
+			logger.ErrorContext(r.Context(), "concept topic", slog.Any("err", err))
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
 		}
-		render(w, r, http.StatusOK, tmpl.TermsPage{Terms: terms})
-	}
-}
-
-// conceptPage serves /c/{slug}: the definition of one legal term and every
-// covered jurisdiction's own answer, assembled entirely from published,
-// verified statements (ADR-012 D1).
-func conceptPage(db browseStore, logger *slog.Logger) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		slug := chi.URLParam(r, "concept")
-		data, err := db.GetConceptPage(r.Context(), slug, "en")
-		if err != nil {
-			if errors.Is(err, store.ErrNotFound) {
-				render(w, r, http.StatusNotFound, tmpl.NotFoundPage{Language: "en"})
-				return
+		target := "/t/" + topic
+		if j := r.URL.Query().Get("j"); j != "" {
+			if loc, jerr := db.GetJurisdictionBySlug(r.Context(), j); jerr == nil {
+				target += "?j=" + loc.Slug
 			}
-			logger.ErrorContext(r.Context(), "get concept page", slog.Any("err", err))
-			http.Error(w, "internal error", http.StatusInternalServerError)
-			return
 		}
-		page := tmpl.ConceptPage{
-			Slug:       data.Concept.Slug,
-			Name:       data.Concept.Name,
-			TopicSlug:  data.Concept.TopicSlug,
-			Definition: data.Concept.Definition,
-		}
-		for i := range data.National {
-			page.National = append(page.National, *buildConceptEntry(data.National[i]))
-		}
-		switch {
-		case data.Concept.Definition != "":
-			page.Description = data.Concept.Definition + " See the rule in every place we cover."
-		case len(data.National) > 0:
-			page.Description = metaDescription(data.National[0].Statement.BodyMD, data.Concept.Name, "renters anywhere in the United States")
-		default:
-			page.Description = data.Concept.Name + ": what it means for renters, with the rule in every place we cover."
-		}
-		for _, inst := range data.Local {
-			page.Local = append(page.Local, *buildConceptEntry(inst))
-		}
-		// Places searched with no law found answer too (ADR-028 D5): the
-		// page keeps its promise of an answer for every place it lists.
-		for _, rec := range data.NoLaw {
-			page.Local = append(page.Local, tmpl.ConceptEntry{
-				PlaceName: rec.JurisdictionName,
-				PlaceSlug: rec.JurisdictionSlug,
-				PlaceKind: "state",
-				NoLaw:     noLawLine("en", rec.JurisdictionName, rec.CheckedAt),
-			})
-		}
-		sort.SliceStable(page.Local, func(i, k int) bool { return page.Local[i].PlaceName < page.Local[k].PlaceName })
-		resolveConceptPlace(r, db, &page)
-		render(w, r, http.StatusOK, page)
+		// Not an open redirect: the topic and place slugs are both ones the
+		// database returned.
+		http.Redirect(w, r, target, http.StatusMovedPermanently) // #nosec G710
 	}
-}
-
-// resolveConceptPlace answers the concept page for one place (ADR-020 D3).
-// ?j= is resolved server-side because it is a distinct URL and the shared
-// cache keys it apart; the bare page never personalises. The walk is the
-// same upward-only rule the topic hub uses: the place's own statement, else
-// its state's. A place with nothing up its chain, or a state the
-// jurisdictions table does not know yet, still gets named so the page can
-// say honestly that it has no rule there (D7). An unknown slug is ignored.
-func resolveConceptPlace(r *http.Request, db browseStore, page *tmpl.ConceptPage) {
-	page.Others = page.Local
-	jSlug := r.URL.Query().Get("j")
-	stateSlug := ""
-	if jSlug != "" {
-		if loc, err := db.GetJurisdictionBySlug(r.Context(), jSlug); err == nil && loc.Kind != "country" {
-			page.PlaceName, page.PlaceSlug = loc.Name, loc.Slug
-			stateSlug = loc.Slug
-			if loc.Kind == "city" {
-				stateSlug = loc.ParentSlug
-			}
-			for _, want := range []string{loc.Slug, loc.ParentSlug} {
-				if want == "" {
-					continue
-				}
-				for i := range page.Local {
-					if page.Local[i].PlaceSlug == want {
-						yours := page.Local[i]
-						page.Yours = &yours
-						page.Others = append(append([]tmpl.ConceptEntry{}, page.Local[:i]...), page.Local[i+1:]...)
-						break
-					}
-				}
-				if page.Yours != nil {
-					break
-				}
-			}
-			page.Uncovered = page.Yours == nil
-		} else if name := tmpl.StateName(jSlug); name != "" {
-			page.PlaceName, page.PlaceSlug = name, jSlug
-			stateSlug = jSlug
-			page.Uncovered = true
-		}
-	}
-	page.States = tmpl.StateOptions(stateSlug)
 }
 
 // carriedWarning is the home page's risk note a statement relies on, for a
@@ -453,24 +339,6 @@ func carriedWarning(lang string, s store.CitedStatement) template.HTML {
 		}
 	}
 	return ""
-}
-
-// buildConceptEntry renders one place's statement for a concept page: body,
-// chips, and the same fully-earned-or-absent trust line playbook pages carry.
-func buildConceptEntry(inst store.ConceptInstance) *tmpl.ConceptEntry {
-	s := inst.Statement
-	chips := citationChips(s.Citations)
-	_, checkedOn := statementCheckedAt("en", s.Citations)
-	return &tmpl.ConceptEntry{
-		PlaceName: inst.Jurisdiction.Name,
-		PlaceKind: inst.Jurisdiction.Kind,
-		PlaceSlug: inst.Jurisdiction.Slug,
-		PagePath:  inst.Jurisdiction.TopicPathIn("en", inst.TopicSlug) + "#" + s.ConceptSlug,
-		BodyHTML:  content.RenderMarkdown(s.BodyMD),
-		Citations: chips,
-		CheckedOn: checkedOn,
-		Warning:   carriedWarning("en", s),
-	}
 }
 
 // locations serves /locations: every covered city, grouped by state.
@@ -983,20 +851,11 @@ func BuildPlaybookPage(ctx context.Context, pb store.PlaybookWithStatements, hub
 			}
 		}
 		// A tagged statement on a national page points the reader at the
-		// term's own reference page, which states the rule per place inline
-		// (ADR-012 supersedes the ADR-011 D4 hub link for English: the hub
-		// made the reader hunt for the claim inside their city's guide, and
-		// its "most-localized topic" pick was arbitrary for cross-cutting
-		// claims). The hub map still gates the link — a claim localized
-		// nowhere gets none — and Spanish keeps the hub until /c/ pages
-		// exist in Spanish.
+		// topic page that has the rule for each place (ADR-011 D4). The hub
+		// map gates the link: a claim localized nowhere gets none.
 		stmtSpecifics := ""
 		if hubTopic, ok := hubByConcept[s.ConceptSlug]; ok && s.ConceptSlug != "" {
-			if pb.Playbook.Language == "en" {
-				stmtSpecifics = "/c/" + s.ConceptSlug
-			} else {
-				stmtSpecifics = store.LangPrefix(pb.Playbook.Language) + "/t/" + hubTopic
-			}
+			stmtSpecifics = store.LangPrefix(pb.Playbook.Language) + "/t/" + hubTopic
 		}
 		topicRefPath, topicRefName := "", ""
 		if s.TopicRefSlug != "" && s.TopicRefSlug != pb.Topic.Slug {
@@ -1376,23 +1235,4 @@ func plainIntro(introMD string) string {
 	text := mdLinkRe.ReplaceAllString(introMD, "$1")
 	text = mdMarkupRe.ReplaceAllString(text, "")
 	return strings.Join(strings.Fields(text), " ")
-}
-
-// metaDescription derives a plain-text meta description from the playbook
-// intro, falling back to a templated line when there is no intro. Truncates
-// near 155 characters on a word boundary.
-func metaDescription(introMD, title, jurisdiction string) string {
-	text := plainIntro(introMD)
-	if text == "" {
-		return title + ". Free tenant rights guide for " + jurisdiction + ". Every statement links to the law it comes from."
-	}
-	const limit = 155
-	if len(text) <= limit {
-		return text
-	}
-	cut := strings.LastIndex(text[:limit], " ")
-	if cut <= 0 {
-		cut = limit
-	}
-	return text[:cut] + "…"
 }
