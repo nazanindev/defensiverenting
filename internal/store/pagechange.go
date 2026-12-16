@@ -82,6 +82,12 @@ type Move struct {
 	Order []string
 	// Advice is the registry slug of a tip or note.
 	Advice string
+	// Explain marks a words move that adds a sentence on what the rule
+	// means for the renter (decided 2026-12-15). That sentence goes a step
+	// past the source's words, so the statement also cites the site: the
+	// move's Statement.Sources carries the site's editorial source, and it
+	// is added to the statement's citations when not already there.
+	Explain bool
 }
 
 // sizeChecks are the page checks a cut or a merge fixes.
@@ -610,6 +616,16 @@ func statementMove(m Move, cur IngestStatementParams) (IngestStatementParams, er
 			return next, errors.New("a wording fix carries new words")
 		}
 		next.BodyMD = body
+		if m.Explain {
+			for _, src := range m.Statement.Sources {
+				if src.Quote != "" {
+					return next, errors.New("an explaining sentence cites the site only: the move brings no quote")
+				}
+				if !slices.ContainsFunc(cur.Sources, func(c IngestCitationParams) bool { return c.SourceID == src.SourceID }) {
+					next.Sources = append(slices.Clone(cur.Sources), src)
+				}
+			}
+		}
 	case MoveQuote:
 		if len(m.Statement.Sources) == 0 {
 			return next, errors.New("a quote fix carries the citations")

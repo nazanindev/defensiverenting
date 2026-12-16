@@ -567,6 +567,9 @@ type moveFile struct {
 	After     string                   `json:"after,omitempty"`
 	Order     []string                 `json:"order,omitempty"`
 	Advice    string                   `json:"advice,omitempty"`
+	// Explain: a words move that adds a sentence on what the rule means
+	// for the renter. The statement then also cites the site.
+	Explain bool `json:"explain,omitempty"`
 }
 
 func loopChange(ctx context.Context, pg *store.PG, args []string) {
@@ -645,6 +648,14 @@ func loopChange(ctx context.Context, pg *store.PG, args []string) {
 		var bad error
 		for i, mf := range cf.Moves {
 			m := store.Move{Kind: mf.Kind, Key: mf.Key, MergeKey: mf.MergeKey, After: mf.After, Order: mf.Order, Advice: mf.Advice}
+			if mf.Explain {
+				if mf.Kind != store.MoveWords {
+					bad = fmt.Errorf("move %d: \"explain\" goes on a words move only", i+1)
+					break
+				}
+				m.Explain = true
+				mf.Citations = []store.ProposedCitation{{URL: "/editorial", Kind: "editorial", Editorial: true}}
+			}
 			if mf.Kind == store.MoveIntro {
 				// The page's own intro lines carry no citation.
 				m.Statement.BodyMD = mf.Body

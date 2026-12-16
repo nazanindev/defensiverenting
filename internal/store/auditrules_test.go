@@ -1228,3 +1228,26 @@ func TestTipFitsBesideAnother(t *testing.T) {
 		t.Errorf("beside the tip on asking in writing: still misplaced")
 	}
 }
+
+// A words move that explains the rule adds the site's citation once.
+func TestExplainMoveAddsTheSiteCitation(t *testing.T) {
+	cur := IngestStatementParams{BodyMD: "You can say no when you have a good reason.", Sources: []IngestCitationParams{{SourceID: 7, Quote: "unreasonably deny access"}}}
+	m := Move{Kind: MoveWords, Explain: true, Statement: IngestStatementParams{
+		BodyMD: "You can say no when you have a good reason. A judge decides whether your reason was good enough.", Sources: []IngestCitationParams{{SourceID: 1}}}}
+	next, err := statementMove(m, cur)
+	if err != nil || len(next.Sources) != 2 || next.Sources[0].Quote == "" || next.Sources[1].SourceID != 1 {
+		t.Fatalf("explain move: %+v, %v; want the old citation kept and the site's added", next.Sources, err)
+	}
+	again, err := statementMove(Move{Kind: MoveWords, Explain: true, Statement: IngestStatementParams{BodyMD: "Other words.", Sources: []IngestCitationParams{{SourceID: 1}}}}, next)
+	if err != nil || len(again.Sources) != 2 {
+		t.Errorf("a second explain move: %d citations, %v; want still 2", len(again.Sources), err)
+	}
+	m.Explain = false
+	if plain, _ := statementMove(m, cur); len(plain.Sources) != 1 {
+		t.Errorf("a plain words move changed the citations: %+v", plain.Sources)
+	}
+	m.Explain, m.Statement.Sources = true, []IngestCitationParams{{SourceID: 9, Quote: "some quote"}}
+	if _, err := statementMove(m, cur); err == nil {
+		t.Error("an explain move that brings a quote was accepted")
+	}
+}
