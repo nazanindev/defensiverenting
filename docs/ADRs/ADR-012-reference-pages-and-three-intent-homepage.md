@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Accepted. The pages, `/terms` and the homepage section came down 2026-12-15 (see the ADR-020 amendment). |
+| Status | Accepted. The concept pages and the homepage section came down 2026-12-15, and `/terms` became a plain word list (see the ADR-020 amendment). |
 | Date | 2026-08-21 |
 
 ## Context

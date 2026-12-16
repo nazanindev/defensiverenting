@@ -578,7 +578,6 @@ func TestConceptRedirect(t *testing.T) {
 		{"/c/deposit-cap?j=ohio", "/t/security-deposits?j=ohio", http.StatusMovedPermanently},
 		{"/c/deposit-cap?j=nowhere", "/t/security-deposits", http.StatusMovedPermanently},
 		{"/c/no-such-term", "", http.StatusNotFound},
-		{"/terms", "/", http.StatusMovedPermanently},
 	} {
 		rec := httptest.NewRecorder()
 		r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, c.path, nil))

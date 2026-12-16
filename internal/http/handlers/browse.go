@@ -94,9 +94,6 @@ func Browse(r chi.Router, db browseStore, logger *slog.Logger) {
 	r.Get("/go", goPlace(db, logger))
 	// The concept pages came down 2026-12-15 (ADR-020). Their addresses
 	// redirect until a question has its own short answer and state table.
-	r.Get("/terms", func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, "/", http.StatusMovedPermanently)
-	})
 	r.Get("/c/{concept}", conceptRedirect(db, logger))
 	r.Get("/api/coverage", coverage(db, logger))
 	r.Get(AuthorsPath, authors)

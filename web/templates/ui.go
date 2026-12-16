@@ -34,6 +34,7 @@ var uiStrings = map[string]map[string]string{
 		"es": "Este sitio ofrece información general. No reemplaza a un abogado.",
 	},
 	"not-legal-advice": {"en": "Not legal advice.", "es": "Esto no es asesoría legal."},
+	"header-terms":     {"en": "Legal terms", "es": "Términos legales"},
 	"footer-locations": {"en": "All locations", "es": "Todos los lugares"},
 	"footer-about":     {"en": "About", "es": "Acerca de"},
 	"footer-support":   {"en": "Support this project", "es": "Apoye este proyecto"},

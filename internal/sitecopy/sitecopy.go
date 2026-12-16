@@ -1,4 +1,4 @@
-// Package sitecopy holds the site's prose pages (about, editorial standards,
+// Package sitecopy holds the site's prose pages (about, legal terms, editorial standards,
 // privacy, support) as markdown, renders them, and checks an edit before it
 // is saved.
 //
@@ -44,6 +44,7 @@ type Info struct {
 // pages lists every editable page in the order the copy screen shows them.
 var pages = []Info{
 	{Slug: "about", Path: "/about", Crumb: "About"},
+	{Slug: "terms", Path: "/terms", Crumb: "Legal terms"},
 	{Slug: "editorial", Path: "/editorial", Crumb: "Editorial standards"},
 	{Slug: "privacy", Path: "/privacy", Crumb: "Privacy"},
 	{Slug: "support", Path: "/support", Crumb: "Support"},

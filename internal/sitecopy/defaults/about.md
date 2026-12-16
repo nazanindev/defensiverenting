@@ -9,7 +9,7 @@ RenterLaw is a free guide to your rights as a renter. Guides are organized by pl
 
 **Guides.** One guide per place and situation: repairs, deposits, rent increases, eviction notices, and more. Each guide is written for a specific city, state, or the whole country. [See every place we cover.](/locations)
 
-**Legal terms.** The words on a lease or a court notice, explained in plain language, with the rule in every place we cover. [Browse the terms.](/terms)
+**Legal terms.** The words on a lease or a court notice, explained in plain words. [See the legal terms.](/terms)
 
 **Local help.** Some problems need a person, not a page. Where we can, a guide links to the legal aid groups, rent assistance programs, and city offices in that city.
 

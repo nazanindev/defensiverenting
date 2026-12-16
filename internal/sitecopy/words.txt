@@ -12,3 +12,5 @@ Cloudflare
 analytics
 shutoff
 shutoffs
+detainer
+dispossessory

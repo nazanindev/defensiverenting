@@ -12,8 +12,8 @@ The concept pages came down. Each one was a long list of statements copied word 
 For now:
 
 - `/c/{slug}` redirects to the topic page that covers the concept. That is the concept's own topic when a published page there carries it, else the topic where it is published for the most places. A place in `?j=` goes along.
-- `/c/{slug}` for a concept nothing published carries is a 404. `/terms` redirects to the homepage.
-- The homepage section, the footer link and the sitemap entries are gone. Links from national guides and search results go to the topic page.
+- `/c/{slug}` for a concept nothing published carries is a 404. `/terms` is now a site page: a plain list of words and what they mean, with no links to concept pages. It is edited on the copy screen and is not tied to the concept tags.
+- The homepage section and the sitemap entries of the concept pages are gone. The homepage and the footer link to `/terms`. Links from national guides and search results go to the topic page.
 - Concept tags, questions and definitions stay. The page loop, the coverage records and the rule values use them.
 
 Later, one question at a time:

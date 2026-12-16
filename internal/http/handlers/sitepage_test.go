@@ -15,6 +15,7 @@ func TestSitePageServesDefaults(t *testing.T) {
 	for slug, want := range map[string]string{
 		"about":     "How a guide gets made",
 		"editorial": "How we check",
+		"terms":     "Your lease",
 		"privacy":   "Delete your information",
 		"support":   "Where the money will go",
 	} {
