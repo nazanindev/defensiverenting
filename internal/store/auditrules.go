@@ -348,14 +348,9 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 			otherHelp[n.StatementKey] = true
 		}
 	}
-	// The note is a page note and is said once on a page: under one of the
-	// site's statements it covers the others.
-	said := slices.ContainsFunc(in.Statements, func(s AuditStatement) bool {
-		return helpAt[s.Key] && noLawStatement(s) && in.siteMaySay(s.Concept)
-	})
-	// A page where the law is thin says so once at the top, and that note
-	// carries the link to local help for the whole page (decided
-	// 2026-12-15). The short note under a statement then comes off.
+	// A page where the law is thin says so once at the top. The short note
+	// stays under each statement that says we found nothing: a renter may
+	// read only that one (decided 2026-12-15).
 	thinAt := map[string]bool{}
 	for _, n := range in.Notes {
 		if n.Slug == ThinLawNote {
@@ -366,7 +361,7 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 	switch {
 	case thin && len(thinAt) == 0:
 		add(AuditWarnings, "tip-missing", 0, false,
-			fmt.Sprintf("two searches found no law for %d of the questions this page must answer, and the page does not say so at the top: attach %q with a tip move that has no key. In the same change take %q off the page (untip) if it is there: the note at the top carries the link to local help", in.thinCount(), ThinLawNote, NoLawHelpNote))
+			fmt.Sprintf("two searches found no law for %d of the questions this page must answer, and the page does not say so at the top: attach %q with a tip move that has no key.", in.thinCount(), ThinLawNote))
 	case !thin && len(thinAt) > 0:
 		add(AuditWarnings, "note-misplaced", 0, false,
 			fmt.Sprintf("the note %q is on the page, and fewer than %d of the questions the page must answer have no law on record: remove it", ThinLawNote, thinLawQuestions))
@@ -374,20 +369,10 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 		add(AuditWarnings, "note-misplaced", 0, false,
 			fmt.Sprintf("the note %q sits under a statement: it goes at the top of the page (untip it, then a tip move with no key)", ThinLawNote))
 	}
-	if thin {
-		said = true
-		for i, s := range in.Statements {
-			if helpAt[s.Key] {
-				add(AuditWarnings, "note-misplaced", i+1, false,
-					fmt.Sprintf("the note %q sits under statement %d, and the note %q at the top of the page already sends the renter to local help: remove it", NoLawHelpNote, i+1, ThinLawNote))
-				delete(helpAt, s.Key)
-			}
-		}
-	}
 	for i, s := range in.Statements {
 		site := noLawStatement(s) && in.siteMaySay(s.Concept)
 		switch {
-		case site && !said && !otherHelp[s.Key]:
+		case site && !helpAt[s.Key] && !otherHelp[s.Key]:
 			add(AuditWarnings, "tip-missing", i+1, false,
 				fmt.Sprintf("statement %d says we found no law, and no note under it sends the renter to local help: attach %q under it", i+1, NoLawHelpNote))
 		case helpAt[s.Key] && !site:
@@ -1206,7 +1191,7 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 					switch {
 					case !noLawStatement(in.Statements[head]):
 						add(AuditActionable, "court-first", i+1, false,
-							fmt.Sprintf("the section %q sends the renter to court in statement %d, and two searches found no step to take first. Open the section with a statement of the site's own, in an add move that names court-first: concept %q, stage %q, one citation {\"kind\": \"editorial\"} with no quote, placed before statement %d. It says we looked for a law or court ruling that gives the renter something to do short of court and found none, and that the lease may say what the landlord must do. Write it in your own short plain words. An example: %q In the same change attach under it (key \"new\") a tip that gives the renter something to do, such as the one on writing down each entry. If the page does not carry %q yet, attach it under the new statement too; it is said once on a page", q.Stage, i+1, q.Slug, q.Stage, head+1, NoStepExample, NoLawHelpNote))
+							fmt.Sprintf("the section %q sends the renter to court in statement %d, and two searches found no step to take first. Open the section with a statement of the site's own, in an add move that names court-first: concept %q, stage %q, one citation {\"kind\": \"editorial\"} with no quote, placed before statement %d. It says we looked for a law or court ruling that gives the renter something to do short of court and found none, and that the lease may say what the landlord must do. Write it in your own short plain words. An example: %q In the same change attach under it (key \"new\") a tip that gives the renter something to do, such as the one on writing down each entry. Attach %q under the new statement too", q.Stage, i+1, q.Slug, q.Stage, head+1, NoStepExample, NoLawHelpNote))
 					case !tipUnder[in.Statements[head].Key]:
 						add(AuditActionable, "court-first", head+1, false,
 							fmt.Sprintf("the section %q opens with the site's statement that no step short of court was found, and no tip sits under it. Attach a tip that fits statement %d, so the renter has something to do before court", q.Stage, head+1))

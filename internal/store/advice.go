@@ -515,5 +515,7 @@ func (pg *PG) BackedAdviceOn(ctx context.Context, playbookID int64) (map[string]
 // manyPlaceNotes is the page notes that may sit under more than one
 // statement on a page: the note that an answer rests on a guide or on
 // legal aid alone, where two questions on one page are answered that way
-// (decided 2026-12-15). Every other page note is said once.
-var manyPlaceNotes = map[string]bool{NoLawGuideNote: true, NoLawLegalAidNote: true}
+// (decided 2026-12-15), and the note that sends the renter to local help
+// under each statement that says we found no law. Every other page note is
+// said once.
+var manyPlaceNotes = map[string]bool{NoLawGuideNote: true, NoLawLegalAidNote: true, NoLawHelpNote: true}

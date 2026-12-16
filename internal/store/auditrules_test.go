@@ -1082,10 +1082,10 @@ func TestPageAuditNoLawStatement(t *testing.T) {
 	if wantsHelp() != 0 {
 		t.Errorf("the help note under it: still asked for")
 	}
-	// Said once on a page: a second statement of the site's needs none.
+	// Each statement of the site's carries it: a renter may read only one.
 	in.Statements = append(in.Statements, AuditStatement{Key: "z", Concept: "lock-change-rules", Stage: "Your locks", Body: "We looked again and found none.", Citations: site})
-	if wantsHelp() != 0 {
-		t.Errorf("the help note is on the page once: asked for again under a second statement")
+	if wantsHelp() != 1 {
+		t.Errorf("the help note is under the first statement only: want it asked for under the second")
 	}
 	in.Statements = in.Statements[:1]
 	in.Notes = []AuditNote{{Slug: "change-locks-risk", Kind: "page_note", StatementKey: "a", LinksHelp: true}, {Slug: NoLawHelpNote, Kind: "page_note", StatementKey: "a"}}
@@ -1291,12 +1291,14 @@ func TestPageAuditThinLawNote(t *testing.T) {
 	if m, w := about(ThinLawNote); m+w != 0 {
 		t.Errorf("note at the top: %d missing, %d misplaced, want none", m, w)
 	}
-	if m, w := about(NoLawHelpNote); m+w != 0 {
-		t.Errorf("note at the top: the short help note is still asked for (%d, %d)", m, w)
+	if m, _ := about(NoLawHelpNote); m != 2 {
+		t.Errorf("note at the top: the short help note is asked for %d times, want it under both statements", m)
 	}
-	in.Notes = append(in.Notes, AuditNote{Slug: NoLawHelpNote, Kind: "page_note", LinksHelp: true, StatementKey: "a"})
-	if _, w := about(NoLawHelpNote); w == 0 {
-		t.Error("the short help note under a statement beside the top note was not flagged")
+	for _, k := range []string{"a", "b"} {
+		in.Notes = append(in.Notes, AuditNote{Slug: NoLawHelpNote, Kind: "page_note", LinksHelp: true, StatementKey: k})
+	}
+	if m, w := about(NoLawHelpNote); m+w != 0 {
+		t.Errorf("note at the top and one under each statement: %d missing, %d misplaced, want none", m, w)
 	}
 	in.Notes = []AuditNote{{Slug: ThinLawNote, Kind: "page_note", LinksHelp: true, StatementKey: "a"}}
 	if _, w := about(ThinLawNote); w != 1 {
