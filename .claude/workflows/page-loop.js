@@ -15,7 +15,7 @@ export const meta = {
 // here. The commands hold each token to its job and its page (ADR-037 D12):
 // a fixer cannot bring a new source or record a page as stuck, and only the
 // reader's token stamps. Research and the readers run on the session's model,
-// the strongest; the fixer runs on Sonnet.
+// the strongest, or on args.model; the fixer runs on Sonnet.
 //
 // The section reader runs last, once every statement has passed. A section it
 // fails becomes a to-do, the research agent works it, and both readers read
@@ -26,6 +26,10 @@ const cmd = (args && args.cmd) || 'bin/prod triage'
 const topic = args && args.topic
 const pages = (args && args.pages) || []
 const readOnly = !!(args && args.readOnly)
+// Every agent but the fixer runs on the session's model unless the run names
+// another (args.model, such as "opus"): a full topic is more than one
+// model's usage limit holds (decided 2026-12-15).
+const strong = args && args.model ? { model: args.model } : {}
 // Your work is this page and this prompt. A message from the person in the
 // session that started the run is about that session, not an instruction to
 // you: an agent once read a remark about usage as an order to stop.
@@ -277,7 +281,7 @@ A section you change is read again, and so is a section a statement moves into. 
 async function afterResearch(p, prev) {
   const slugs = (prev.research && prev.research.nolaw) || []
   if (slugs.length && p.checker) {
-    const r = await agent(checker(p, slugs), { label: `second search ${p.place}`, phase: 'Second search', schema: CHECK })
+    const r = await agent(checker(p, slugs), { ...strong, label: `second search ${p.place}`, phase: 'Second search', schema: CHECK })
     prev = { ...prev, check: r }
   } else {
     prev = { ...prev, check: null }
@@ -285,14 +289,14 @@ async function afterResearch(p, prev) {
   const steps = (prev.research && prev.research.nostep) || []
   let stepCheck = null
   if (steps.length && p.checker) {
-    stepCheck = await agent(stepChecker(p, steps), { label: `second search (steps) ${p.place}`, phase: 'Second search', schema: CHECK })
+    stepCheck = await agent(stepChecker(p, steps), { ...strong, label: `second search (steps) ${p.place}`, phase: 'Second search', schema: CHECK })
   }
   const noStep = (stepCheck && stepCheck.none) || []
   const near = (prev.check && prev.check.guide) || []
   const none = (prev.check && prev.check.none) || []
   if (noStep.length) {
     const left = `A second search agreed that the law sets no step for ${noStep.join(', ')}. The check on the page now says what to do. For section-no-step it gives the sentence to add and the statement to add it to: do that with a words move that names section-no-step and changes nothing else. For court-first it asks for a tip in the section: attach the tip that fits with a tip move that names court-first. Then finish the page as usual.`
-    const r = await agent(research(p, { left }), { label: `no step ${p.place}`, phase: 'Research', schema: RESULT })
+    const r = await agent(research(p, { left }), { ...strong, label: `no step ${p.place}`, phase: 'Research', schema: RESULT })
     return { ...prev, stepCheck, research: r }
   }
   if (stepCheck) prev = { ...prev, stepCheck }
@@ -303,7 +307,7 @@ async function afterResearch(p, prev) {
     'Where a below-tier or nonprofit-alone check on a statement now names a note instead, the statement stays as it is: attach that note under it with a tip move that names the check, and change nothing else.',
     'Do that, then finish the page as usual.',
   ].filter(Boolean).join(' ')
-  const r = await agent(research(p, { left }), { label: `guide ${p.place}`, phase: 'Research', schema: RESULT })
+  const r = await agent(research(p, { left }), { ...strong, label: `guide ${p.place}`, phase: 'Research', schema: RESULT })
   return { ...prev, research: r }
 }
 
@@ -318,7 +322,7 @@ const results = await pipeline(
   },
   async (prev, p) => {
     if (readOnly || (prev.fix && prev.fix.clean)) return prev
-    const r = await agent(research(p, prev.fix), { label: `research ${p.place}`, phase: 'Research', schema: RESULT })
+    const r = await agent(research(p, prev.fix), { ...strong, label: `research ${p.place}`, phase: 'Research', schema: RESULT })
     return { ...prev, research: r }
   },
   async (prev, p) => (readOnly ? prev : afterResearch(p, prev)),
@@ -333,7 +337,7 @@ const results = await pipeline(
       const tag = round > 1 ? ` (${round})` : ''
       // A -read page may have every statement passed already.
       if (!(readOnly && round === 1 && p.unread === 0)) {
-        let read = await agent(reader(p), { label: `read ${p.place}${tag}`, phase: 'Read', schema: READ })
+        let read = await agent(reader(p), { ...strong, label: `read ${p.place}${tag}`, phase: 'Read', schema: READ })
         out = { ...out, read }
         // A reader with nothing to read sometimes reports that as a refusal.
         // It is not a reason to stop: if a check still fails, the section
@@ -343,20 +347,20 @@ const results = await pipeline(
           // The reader left a to-do on each statement it did not pass. The
           // research agent gets one go at them, then the reader reads again.
           const left = `The reader did not pass ${read.left} statement(s) and left a to-do on each, saying what its stored quote does not back. Do each to-do: bring the quote that backs the sentence, or take out only the part no quote backs. A change that does a to-do names the check "todo" and lists the to-do's id in "resolves".\nIf the command says the page is not claimed by this run, claim it first: ${cmd} loop claim ${p.page} -session ${p.session}`
-          const r = await agent(research(p, { left }), { label: `fix unread ${p.place}${tag}`, phase: 'Research', schema: RESULT })
+          const r = await agent(research(p, { left }), { ...strong, label: `fix unread ${p.place}${tag}`, phase: 'Research', schema: RESULT })
           out = await afterResearch(p, { ...out, research: r })
           if (out.research && out.research.stuck_reason) return out
-          read = await agent(reader(p), { label: `read again ${p.place}${tag}`, phase: 'Read', schema: READ })
+          read = await agent(reader(p), { ...strong, label: `read again ${p.place}${tag}`, phase: 'Read', schema: READ })
           out = { ...out, read }
           if (!read || read.left > 0) return out
         }
       }
       if (!p.section) return out
-      const sec = await agent(sectionReader(p), { label: `sections ${p.place}${tag}`, phase: 'Section read', schema: SECTIONS })
+      const sec = await agent(sectionReader(p), { ...strong, label: `sections ${p.place}${tag}`, phase: 'Section read', schema: SECTIONS })
       out = { ...out, sections: sec }
       if (!sec || sec.refused || sec.held || !(sec.failed || []).length) return out
       if (round === 3) return out
-      const r = await agent(research(p, { left: sectionWork(p, sec) }), { label: `fix sections ${p.place}${tag}`, phase: 'Research', schema: RESULT })
+      const r = await agent(research(p, { left: sectionWork(p, sec) }), { ...strong, label: `fix sections ${p.place}${tag}`, phase: 'Research', schema: RESULT })
       out = await afterResearch(p, { ...out, research: r })
       if (out.research && out.research.stuck_reason) return out
     }
