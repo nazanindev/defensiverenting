@@ -1251,3 +1251,59 @@ func TestExplainMoveAddsTheSiteCitation(t *testing.T) {
 		t.Error("an explain move that brings a quote was accepted")
 	}
 }
+
+// A page with two must questions and no law on either says so at the top.
+func TestPageAuditThinLawNote(t *testing.T) {
+	shape := &TopicShape{
+		Questions: []ShapeQuestion{{Slug: "lock-change-rules", Question: "Can I change the locks on my home?", Stage: "Your locks"}, {Slug: "emergency-entry", Question: "Can my landlord enter in an emergency?", Stage: "Your locks"}},
+		Advice:    []ShapeAdvice{{Slug: ThinLawNote, Kind: "page_note", Use: "where_it_fits"}, {Slug: NoLawHelpNote, Kind: "page_note", Use: "where_it_fits"}},
+	}
+	shape.Size.MaxStatements, shape.Size.MaxWords, shape.Size.MaxStatementWords, shape.Size.MaxExtras = 12, 650, 75, 3
+	site := []QualityCitation{{SourceKind: "editorial", URL: "/editorial"}}
+	in := AuditInput{
+		Language: "en", PageKind: "situation", Shape: shape, Stages: []string{"Your locks"}, Title: "Can my landlord come in without notice?",
+		Core:  []AuditConcept{{Slug: "lock-change-rules", Question: "Can I change the locks on my home?"}, {Slug: "emergency-entry", Question: "Can my landlord enter in an emergency?"}},
+		NoLaw: map[string]bool{"lock-change-rules": true, "emergency-entry": true},
+		Statements: []AuditStatement{
+			{Key: "a", Concept: "lock-change-rules", Stage: "Your locks", Body: "We looked for a law or court ruling on changing your locks and found none. Read what your lease says.", Citations: site},
+			{Key: "b", Concept: "emergency-entry", Stage: "Your locks", Body: "We looked for a law or court ruling on entry in an emergency and found none. Read what your lease says.", Citations: site},
+		},
+	}
+	about := func(slug string) (missing, misplaced int) {
+		for _, f := range PageAuditChecks(in) {
+			if f.Hint || !strings.Contains(f.Detail, `"`+slug+`"`) {
+				continue
+			}
+			switch f.Code {
+			case "tip-missing":
+				missing++
+			case "note-misplaced":
+				misplaced++
+			}
+		}
+		return
+	}
+	if m, _ := about(ThinLawNote); m != 1 {
+		t.Fatalf("thin page with no note: %d findings ask for it, want 1", m)
+	}
+	in.Notes = []AuditNote{{Slug: ThinLawNote, Kind: "page_note", LinksHelp: true}}
+	if m, w := about(ThinLawNote); m+w != 0 {
+		t.Errorf("note at the top: %d missing, %d misplaced, want none", m, w)
+	}
+	if m, w := about(NoLawHelpNote); m+w != 0 {
+		t.Errorf("note at the top: the short help note is still asked for (%d, %d)", m, w)
+	}
+	in.Notes = append(in.Notes, AuditNote{Slug: NoLawHelpNote, Kind: "page_note", LinksHelp: true, StatementKey: "a"})
+	if _, w := about(NoLawHelpNote); w == 0 {
+		t.Error("the short help note under a statement beside the top note was not flagged")
+	}
+	in.Notes = []AuditNote{{Slug: ThinLawNote, Kind: "page_note", LinksHelp: true, StatementKey: "a"}}
+	if _, w := about(ThinLawNote); w != 1 {
+		t.Errorf("note under a statement: %d misplaced, want 1", w)
+	}
+	in.NoLaw = map[string]bool{"lock-change-rules": true}
+	in.Notes = []AuditNote{{Slug: ThinLawNote, Kind: "page_note", LinksHelp: true}}
+	if _, w := about(ThinLawNote); w != 1 {
+		t.Errorf("one question with no law: %d misplaced, want 1", w)
+	}
+}

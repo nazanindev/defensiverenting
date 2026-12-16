@@ -353,6 +353,37 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 	said := slices.ContainsFunc(in.Statements, func(s AuditStatement) bool {
 		return helpAt[s.Key] && noLawStatement(s) && in.siteMaySay(s.Concept)
 	})
+	// A page where the law is thin says so once at the top, and that note
+	// carries the link to local help for the whole page (decided
+	// 2026-12-15). The short note under a statement then comes off.
+	thinAt := map[string]bool{}
+	for _, n := range in.Notes {
+		if n.Slug == ThinLawNote {
+			thinAt[n.StatementKey] = true
+		}
+	}
+	thin := in.ThinLaw()
+	switch {
+	case thin && len(thinAt) == 0:
+		add(AuditWarnings, "tip-missing", 0, false,
+			fmt.Sprintf("two searches found no law for %d of the questions this page must answer, and the page does not say so at the top: attach %q with a tip move that has no key. In the same change take %q off the page (untip) if it is there: the note at the top carries the link to local help", in.thinCount(), ThinLawNote, NoLawHelpNote))
+	case !thin && len(thinAt) > 0:
+		add(AuditWarnings, "note-misplaced", 0, false,
+			fmt.Sprintf("the note %q is on the page, and fewer than %d of the questions the page must answer have no law on record: remove it", ThinLawNote, thinLawQuestions))
+	case thin && !thinAt[""]:
+		add(AuditWarnings, "note-misplaced", 0, false,
+			fmt.Sprintf("the note %q sits under a statement: it goes at the top of the page (untip it, then a tip move with no key)", ThinLawNote))
+	}
+	if thin {
+		said = true
+		for i, s := range in.Statements {
+			if helpAt[s.Key] {
+				add(AuditWarnings, "note-misplaced", i+1, false,
+					fmt.Sprintf("the note %q sits under statement %d, and the note %q at the top of the page already sends the renter to local help: remove it", NoLawHelpNote, i+1, ThinLawNote))
+				delete(helpAt, s.Key)
+			}
+		}
+	}
 	for i, s := range in.Statements {
 		site := noLawStatement(s) && in.siteMaySay(s.Concept)
 		switch {
@@ -1307,6 +1338,32 @@ const NoStepExample = "We looked for a law or court ruling that gives you a step
 // searches found no step short of court for it.
 func (in AuditInput) siteMaySay(concept string) bool {
 	return (in.NoLaw[concept] && in.Guide[concept] == "") || (stepBeforeCourt[concept] && in.NoStep[concept])
+}
+
+// ThinLawNote is the site's note at the top of a page where two searches
+// found no law for thinLawQuestions or more of the questions the topic
+// must answer. A topic uses it once the note is in its shape.
+const (
+	ThinLawNote      = "thin-law"
+	thinLawQuestions = 2
+)
+
+// thinCount is how many must questions have no law on record: both
+// searches found none, whether or not a guide then answered.
+func (in AuditInput) thinCount() int {
+	n := 0
+	for _, c := range in.Core {
+		if in.NoLaw[c.Slug] || (stepBeforeCourt[c.Slug] && in.NoStep[c.Slug]) {
+			n++
+		}
+	}
+	return n
+}
+
+// ThinLaw says the page carries the note at its top.
+func (in AuditInput) ThinLaw() bool {
+	return in.Shape != nil && slices.ContainsFunc(in.Shape.Advice, func(a ShapeAdvice) bool { return a.Slug == ThinLawNote }) &&
+		in.thinCount() >= thinLawQuestions
 }
 
 // NoLawHelpNote is the site's note under a statement that says we found no
