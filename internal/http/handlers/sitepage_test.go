@@ -22,7 +22,7 @@ func TestSitePageServesDefaults(t *testing.T) {
 		rec := httptest.NewRecorder()
 		SitePage(nil, logger, slug)(rec, httptest.NewRequest(http.MethodGet, "/"+slug, nil))
 		body := rec.Body.String()
-		if rec.Code != http.StatusOK || !strings.Contains(body, "<h2>"+want+"</h2>") || !strings.Contains(body, `<article class="prose">`) {
+		if rec.Code != http.StatusOK || !strings.Contains(body, ">"+want+"</h2>") || !strings.Contains(body, `<article class="prose">`) {
 			t.Errorf("%s: code %d, missing %q", slug, rec.Code, want)
 		}
 	}

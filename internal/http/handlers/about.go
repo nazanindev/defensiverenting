@@ -15,7 +15,7 @@ type SitePageStore interface {
 	GetSitePage(ctx context.Context, slug string) (store.SitePage, bool, error)
 }
 
-// SitePage serves one prose page (/about, /editorial, /privacy, /support).
+// SitePage serves one prose page (/about, /terms, /editorial, /privacy, /support).
 // The saved copy wins when there is one; otherwise, and whenever the store
 // cannot be read, the built-in text is served. A copy page must never 500
 // over a database hiccup: it is the page a reader opens to decide whether to
@@ -24,6 +24,10 @@ func SitePage(db SitePageStore, logger *slog.Logger, slug string) http.HandlerFu
 	info, ok := sitecopy.Lookup(slug)
 	if !ok {
 		panic("sitecopy: unknown page " + slug)
+	}
+	toHTML := sitecopy.Render
+	if slug == "terms" {
+		toHTML = sitecopy.RenderTerms
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		page := sitecopy.Default(slug)
@@ -36,11 +40,11 @@ func SitePage(db SitePageStore, logger *slog.Logger, slug string) http.HandlerFu
 				page = sitecopy.Page{Slug: slug, Title: saved.Title, Description: saved.Description, Body: saved.Body}
 			}
 		}
-		body, err := sitecopy.Render(page.Body)
+		body, err := toHTML(page.Body)
 		if err != nil {
 			logger.ErrorContext(r.Context(), "render site page", slog.String("slug", slug), slog.Any("err", err))
 			page = sitecopy.Default(slug)
-			body, _ = sitecopy.Render(page.Body)
+			body, _ = toHTML(page.Body)
 		}
 		render(w, r, http.StatusOK, tmpl.SitePage{
 			Path:        info.Path,
