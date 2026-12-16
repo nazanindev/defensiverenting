@@ -48,9 +48,10 @@ Rules:
 
 - Use only statements the reader passed. File a number only when the stored quote itself states it, and copy the quote exactly. The command does not check that the number is in the quote.
 - Hours go in as days only when they convert exactly. Say "24 hours" in `note`.
-- Where the law gives no number, file nothing. "No law found" stays in the coverage records.
+- Where no law is found, record that too. Use `loop nolaw` and `loop nolaw-check` on a page in the loop, or `triage nolaw <records.json>` outside it. Both need two searches. Not finding a number in the stored quotes is not a search.
+- Where the law answers in words and sets no number ("reasonable notice"), that is not "no law found". Keep the statement, file no record, and list the place in the report.
 
-A topic is finished when every ready page has its numbers.
+A topic is finished when every ready page has, for each of these questions, a number, a "no law found" record, or a place on that list.
 
 ## Before the next topic
 
