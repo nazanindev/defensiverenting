@@ -1317,11 +1317,22 @@ func TestAwardWordings(t *testing.T) {
 		"If your landlord breaks the entry rules, you can ask a court for money to cover your losses.",
 		"You can ask the judge for money.",
 	} {
-		if !awardOwedRe.MatchString(s) {
+		if !promisesAward(s) {
 			t.Errorf("not seen as an award: %q", s)
 		}
 	}
-	if awardOwedRe.MatchString("Your landlord can ask a court to order you to allow entry.") {
+	if promisesAward("Your landlord can ask a court to order you to allow entry.") {
 		t.Error("an order against the renter was seen as an award")
+	}
+	if promisesAward("Your landlord must return all the prepaid rent and deposit you can recover under the deposit law.") {
+		t.Error("the renter's own deposit coming back was seen as an award")
+	}
+	for _, s := range []string{
+		"If your landlord is late with your deposit, you can sue. You can recover the money due and court costs.",
+		"Your landlord must return the deposit you can recover. A court can order twice the deposit if it is late.",
+	} {
+		if !promisesAward(s) {
+			t.Errorf("not seen as an award: %q", s)
+		}
 	}
 }

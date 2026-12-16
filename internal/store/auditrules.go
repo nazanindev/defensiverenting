@@ -609,10 +609,10 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 		// The note sits under the first statement that promises the money,
 		// in whichever words (decided 2026-12-15: Ohio's sat three
 		// statements below the first promise).
-		if _, ok := firstNeeding["award"]; !ok && awardOwedRe.MatchString(s.Body) {
+		if _, ok := firstNeeding["award"]; !ok && promisesAward(s.Body) {
 			firstNeeding["award"] = i
 		}
-		if w != "award" && !page.Warns["award"] && awardOwedRe.MatchString(s.Body) &&
+		if w != "award" && !page.Warns["award"] && promisesAward(s.Body) &&
 			!slices.Contains(voice.SaidOnceKinds(in.Language, s.Body), "award") {
 			add(AuditWarnings, "warning-missing", i+1, false,
 				fmt.Sprintf("statement %d says the landlord can owe the renter money and the page never says it is not automatic: attach the award note", i+1))
@@ -735,7 +735,7 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 		if !needed {
 			for i, s := range in.Statements {
 				if slices.Contains(voice.SaidOnceKinds(in.Language, s.Body), n.Warns) ||
-					(n.Warns == "award" && awardOwedRe.MatchString(s.Body)) {
+					(n.Warns == "award" && promisesAward(s.Body)) {
 					first, needed = i, true
 					break
 				}
@@ -1249,6 +1249,19 @@ var awardOwedRe = regexp.MustCompile(`(?i)\b(court|judge) can (order|make) your 
 	// Found on Ohio's landlord entry page (2026-12-15): "you can ask a
 	// court for money to cover your losses".
 	`|\bask (a|the) (court|judge) for money\b|\bmoney to cover your (losses|costs)\b`)
+
+// ownMoney is the renter's own deposit or rent, described as money they can
+// get back: "return the deposit you can recover under the deposit law". The
+// landlord owes it without a court, so it is not an award (decided
+// 2026-12-15: Nebraska's note moved off the statement on suing).
+var ownMoney = regexp.MustCompile(`(?i)\b(deposit|rent) (that )?you can (also )?recover\b`)
+
+// promisesAward says a statement promises money a court makes the landlord
+// pay. The renter's own money coming back does not count; a second promise
+// in the same statement still does.
+func promisesAward(body string) bool {
+	return awardOwedRe.MatchString(ownMoney.ReplaceAllString(body, "$1"))
+}
 
 var (
 	// namesSource is a booklet or brochure named in a statement's words.
