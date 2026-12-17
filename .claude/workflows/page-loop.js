@@ -191,7 +191,7 @@ Topic: ${topic}. Place: ${p.place}. Page id: ${p.page}.
 ${scope}
 
 List the unread statements: ${cmd} decide pass -page ${p.page}
-For each one, fetch its source (${cmd} fetch <url>) and decide: does the stored quote back the sentence, all of it? PASS means the stored quote backs it. One kind of sentence is backed another way: a sentence that says what the rule means for the renter (for example "So there is no set number of hours" or "A judge decides whether your reason was good enough"). It is backed by the site's own citation (RenterLaw editorial, /editorial) when the statement carries one. Pass it only when it follows directly from the rule the quotes back and adds no new rule, number, deadline, right or step. If it adds any of those, or the statement has no site citation, do not pass the statement and say which sentence. Then check what the statement leaves out. Where the quoted law lets the renter end the lease, hold back or take money out of rent, make a repair or sue only after a written notice, a wait or another step, and the statement does not say that step and how long the wait is, do not pass it, even when every sentence in it is backed. Say which step is missing. What the source says elsewhere does not count. A statement that says what one of the page's tips, warnings or notes says, in any words, is not passed: leave it and say which entry it repeats. Words that say a court said it (a court said, courts say, a court ruled) are backed when the source is a court ruling. A step the stored quote itself gives (send a notice, write a letter, wait a set time) is not such a repeat, even when a tip says something close: the page must give the step the law sets, so pass it if the quote backs it. A source that is not about renting a home (a commercial lease, farm land) does not back an answer here: leave it. A statement whose only citation is the site's own (kind editorial, no quote) is the site's fixed statement that two searches found nothing: it has no quote to judge, and the command holds its words, so pass it when no check fails on it: verdict pass, source_url "/editorial", an empty passage, and a reason. A citation to a state code page on lexisnexis.com cannot be fetched and waits for a person's read of the source: judge only whether its stored quote backs the sentence. If in doubt, leave it and say why in one short sentence.
+For each one, fetch its source (${cmd} fetch <url>) and decide: does the stored quote back the sentence, all of it? PASS means the stored quote backs it. One kind of sentence is backed another way: a sentence that says what the rule means for the renter (for example "So there is no set number of hours" or "A judge decides whether your reason was good enough"). It is backed by the site's own citation (RenterLaw editorial, /editorial) when the statement carries one. Pass it only when it follows directly from the rule the quotes back and adds no new rule, number, deadline, right or step. A sentence that says the lease decides where the law is silent ("If your lease gives a number, that is the one that counts.", "Read what your lease says.") adds no rule: with the site citation, pass it. If it adds a rule, number, deadline, right or step, or the statement has no site citation, do not pass the statement and say which sentence. Then check what the statement leaves out. Where the quoted law lets the renter end the lease, hold back or take money out of rent, make a repair or sue only after a written notice, a wait or another step, and the statement does not say that step and how long the wait is, do not pass it, even when every sentence in it is backed. Say which step is missing. What the source says elsewhere does not count. A statement that says what one of the page's tips, warnings or notes says, in any words, is not passed: leave it and say which entry it repeats. Words that say a court said it (a court said, courts say, a court ruled) are backed when the source is a court ruling. A step the stored quote itself gives (send a notice, write a letter, wait a set time) is not such a repeat, even when a tip says something close: the page must give the step the law sets, so pass it if the quote backs it. A source that is not about renting a home (a commercial lease, farm land) does not back an answer here: leave it. A statement whose only citation is the site's own (kind editorial, no quote) is the site's fixed statement that two searches found nothing: it has no quote to judge, and the command holds its words, so pass it when no check fails on it: verdict pass, source_url "/editorial", an empty passage, and a reason. A citation to a state code page on lexisnexis.com cannot be fetched and waits for a person's read of the source: judge only whether its stored quote backs the sentence. If in doubt, leave it and say why in one short sentence.
 Write decisions.json as the listing describes, then: ${cmd} decide pass decisions.json -token ${p.reader} -apply
 
 A command that refuses says why. Do not look for a way around a refusal. Report it in "refused".`
@@ -281,7 +281,8 @@ A section you change is read again, and so is a section a statement moves into. 
 // has searched too, and "the law sets no step" the same. The command holds
 // that. Where the second search recorded the state's own guide, the gap now
 // says what to add, and the research agent adds it.
-async function afterResearch(p, prev) {
+async function afterResearch(p, prev, depth = 1) {
+  const again = (out) => (depth < 2 && out.research && !out.research.stuck_reason && ((out.research.nolaw || []).length || (out.research.nostep || []).length) ? afterResearch(p, out, depth + 1) : out)
   const slugs = (prev.research && prev.research.nolaw) || []
   if (slugs.length && p.checker) {
     const r = await agent(checker(p, slugs), { ...strong, label: `second search ${p.place}`, phase: 'Second search', schema: CHECK })
@@ -299,19 +300,22 @@ async function afterResearch(p, prev) {
   const none = (prev.check && prev.check.none) || []
   if (noStep.length) {
     const left = `A second search agreed that the law sets no step for ${noStep.join(', ')}. The check on the page now says what to do. For section-no-step it gives the sentence to add and the statement to add it to: do that with a words move that names section-no-step and changes nothing else. For court-first it asks for a tip in the section: attach the tip that fits with a tip move that names court-first. Then finish the page as usual.`
-    const r = await agent(research(p, { left }), { ...strong, label: `no step ${p.place}`, phase: 'Research', schema: RESULT })
-    return { ...prev, stepCheck, research: r }
+    const other = (prev.check && ((prev.check.found || []).length || near.length || none.length)) ? ' The second search also answered a "no law found" proposal: the page to-dos and the gap checks on the page say what to do for it. Do that too.' : ''
+    const r = await agent(research(p, { left: left + other }), { ...strong, label: `no step ${p.place}`, phase: 'Research', schema: RESULT })
+    return again({ ...prev, stepCheck, research: r })
   }
   if (stepCheck) prev = { ...prev, stepCheck }
-  if (!near.length && !none.length) return prev
+  const found = [...((prev.check && prev.check.found) || []), ...((stepCheck && stepCheck.found) || [])]
+  if (!near.length && !none.length && !found.length) return prev
   const left = [
+    found.length ? `The second search found something for ${found.join(', ')} and left a page to-do that says what and where. Do each such to-do now: read the source, and where it is about a rented home and answers the question for this renter, add or reword a statement on it and name the to-do in "resolves_page_todos". Where the to-do says the source covers only some homes, the statement says which homes. Where the page already says it, close the to-do with no move. Where the source does not answer the question after all, say so in "left", with the reason, and leave the to-do for a person. Do not propose "no law found" again for the same question.` : '',
     near.length ? `A second search found no law that answers ${near.join(', ')} directly and recorded what was found. The gap check on the page now names it and says what to add: a statement on that source, with the note the check names attached under it in the same change. For the state's own guide, the statement says what the guide says and names who publishes it (the state courts' guide, the attorney general's guide; no state name) and cites it as government guidance. For a statute, it says what the statute gives the renter and no more. For a legal aid group's guide, the statement says what the guide says and names the group, cites it as a nonprofit source, and carries no-law-legal-aid-says under it.` : '',
     none.length ? `A second search also found no law for ${none.join(', ')}, and the record is filed. The page carries no note for it: a "no law found" note sits only under a statement. If the page still carries one with no statement on that question, the check says to remove it. The gap check now asks for a statement of the site's own on it: add it with an add move that names gap, with the one citation {"kind": "editorial"} and no quote, in the section the check names. It says we found no law or court ruling on the question, in words that fit the question. Keep it short and plain: the warnings under it carry the risk, so the statement does not. It says the lease may answer the question and to read it, unless a warning under the statement already says so. It does not tell the renter to take a step and it names no source. The check gives an example: write your own plain words to fit this page, in the editorial voice. Then attach or move the warning the checks name under it. Where no warning under it links to local help, the check names the note no-law-ask-local-help: attach it under the statement in the same change, with a tip move whose key is "new".` : '',
     'Where a below-tier or nonprofit-alone check on a statement now names a note instead, the statement stays as it is: attach that note under it with a tip move that names the check, and change nothing else.',
     'Do that, then finish the page as usual.',
   ].filter(Boolean).join(' ')
   const r = await agent(research(p, { left }), { ...strong, label: `guide ${p.place}`, phase: 'Research', schema: RESULT })
-  return { ...prev, research: r }
+  return again({ ...prev, research: r })
 }
 
 const results = await pipeline(
@@ -346,17 +350,19 @@ const results = await pipeline(
         // It is not a reason to stop: if a check still fails, the section
         // reader's own command refuses.
         if (!read) return out
-        if (read.left > 0) {
-          // The reader left a to-do on each statement it did not pass. The
-          // research agent gets one go at them, then the reader reads again.
-          const left = `The reader did not pass ${read.left} statement(s) and left a to-do on each, saying what its stored quote does not back. Do each to-do: bring the quote that backs the sentence, or take out only the part no quote backs. A change that does a to-do names the check "todo" and lists the to-do's id in "resolves".\nIf the command says the page is not claimed by this run, claim it first: ${cmd} loop claim ${p.page} -session ${p.session}`
-          const r = await agent(research(p, { left }), { ...strong, label: `fix unread ${p.place}${tag}`, phase: 'Research', schema: RESULT })
+        // Two goes at what the reader left. A refused read left no to-do:
+        // a check still fails, so the research agent is sent to the check.
+        for (let go = 1; go <= 2 && read.left > 0; go++) {
+          const more = go > 1 ? ` go ${go}` : ''
+          const left = `${read.refused ? `The reader could not stamp this page, because something on it still fails. The command said: ${read.refused} Read the page, and fix every failing check and open to-do that is not a hint and not "unreviewed-statement". What the reader says it would not pass is work too.` : `The reader did not pass ${read.left} statement(s) and left a to-do on each, saying what its stored quote does not back. Do each to-do: bring the quote that backs the sentence, or take out only the part no quote backs. A change that does a to-do names the check "todo" and lists the to-do's id in "resolves".`}\nIf the command says the page is not claimed by this run, claim it first: ${cmd} loop claim ${p.page} -session ${p.session}`
+          const r = await agent(research(p, { left }), { ...strong, label: `fix unread ${p.place}${tag}${more}`, phase: 'Research', schema: RESULT })
           out = await afterResearch(p, { ...out, research: r })
           if (out.research && out.research.stuck_reason) return out
-          read = await agent(reader(p), { ...strong, label: `read again ${p.place}${tag}`, phase: 'Read', schema: READ })
+          read = await agent(reader(p), { ...strong, label: `read again ${p.place}${tag}${more}`, phase: 'Read', schema: READ })
           out = { ...out, read }
-          if (!read || read.left > 0) return out
+          if (!read) return out
         }
+        if (read.left > 0) return out
       }
       if (!p.section) return out
       const sec = await agent(sectionReader(p), { ...strong, label: `sections ${p.place}${tag}`, phase: 'Section read', schema: SECTIONS })
