@@ -200,18 +200,33 @@ async function notify(env, s) {
   lines.push(`ID:      ${s.id}`);
   lines.push("", s.message);
 
-  const raw = mime({
-    from: `RenterLaw Forms <${env.MAIL_FROM}>`,
-    to: env.MAIL_TO,
-    // Lets a reply go straight to the reader. The address passed validEmail,
-    // so it holds no whitespace and cannot break out of the header.
-    replyTo: s.email || "",
-    messageId: `<${s.id}@${env.MAIL_FROM.split("@")[1]}>`,
-    subject,
-    body: lines.join("\n"),
-  });
+  // MAIL_TO is a comma-separated list. An EmailMessage carries one recipient,
+  // so each address gets its own message. Every address must also be in the
+  // binding's allowed_destination_addresses.
+  const recipients = env.MAIL_TO.split(",").map((a) => a.trim()).filter(Boolean);
 
-  await env.NOTIFY.send(new EmailMessage(env.MAIL_FROM, env.MAIL_TO, raw));
+  const results = await Promise.allSettled(
+    recipients.map((to) => {
+      const raw = mime({
+        from: `RenterLaw Forms <${env.MAIL_FROM}>`,
+        to,
+        // Lets a reply go straight to the reader. The address passed
+        // validEmail, so it holds no whitespace and cannot break out of the
+        // header.
+        replyTo: s.email || "",
+        messageId: `<${s.id}@${env.MAIL_FROM.split("@")[1]}>`,
+        subject,
+        body: lines.join("\n"),
+      });
+      return env.NOTIFY.send(new EmailMessage(env.MAIL_FROM, to, raw));
+    }),
+  );
+
+  // One bad address must not stop the others. Report every failure together.
+  const failed = results
+    .map((r, i) => (r.status === "rejected" ? `${recipients[i]}: ${r.reason}` : ""))
+    .filter(Boolean);
+  if (failed.length) throw new Error(failed.join("; "));
 }
 
 // ── Responses ───────────────────────────────────────────────
