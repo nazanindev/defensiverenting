@@ -1,0 +1,118 @@
+package store_test
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/nazanindev/defensiverenting/internal/store"
+)
+
+// An approval from before the reader's present rules does not count once the
+// loop takes the page. A later one does, and a live page keeps all of its own.
+func TestPageLoop_oldApprovalsAreReadAgain(t *testing.T) {
+	pg, page, keys := sectionPage(t)
+	ctx := context.Background()
+	stamp := func(key string, at time.Time) {
+		t.Helper()
+		if _, err := pg.Pool().Exec(ctx, `
+			UPDATE statements s SET last_reviewed_at = $3, reviewed_by = 'test', reviewed_hash = h.hash
+			FROM statement_review_hash h, playbook_statements ps
+			WHERE h.statement_id = s.id AND ps.statement_id = s.id AND ps.playbook_id = $1 AND s.key = $2::uuid`, page, key, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func() map[string]bool {
+		t.Helper()
+		rows, err := pg.Pool().Query(ctx, `
+			SELECT s.key::text, s.last_reviewed_at IS NOT NULL AND s.reviewed_hash = h.hash
+			FROM statements s JOIN statement_review_hash h ON h.statement_id = s.id
+			JOIN playbook_statements ps ON ps.statement_id = s.id WHERE ps.playbook_id = $1`, page)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		out := map[string]bool{}
+		for rows.Next() {
+			var k string
+			var ok bool
+			if err := rows.Scan(&k, &ok); err != nil {
+				t.Fatal(err)
+			}
+			out[k] = ok
+		}
+		return out
+	}
+	stamp(keys[0], store.LoopReadSince.Add(-time.Hour))
+	stamp(keys[1], store.LoopReadSince.Add(time.Hour))
+	if got := read(); !got[keys[0]] || !got[keys[1]] {
+		t.Fatalf("stamps = %v; both count before the page is taken", got)
+	}
+
+	if _, err := pg.Pool().Exec(ctx, `UPDATE playbooks SET status = 'published' WHERE id = $1`, page); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := pg.RereadPage(ctx, page); err != nil || n != 0 {
+		t.Fatalf("n = %d err = %v; a live page keeps its approvals", n, err)
+	}
+	if _, err := pg.Pool().Exec(ctx, `UPDATE playbooks SET status = 'draft' WHERE id = $1`, page); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := pg.ClaimPage(ctx, page, "test-run"); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(); got[keys[0]] || !got[keys[1]] {
+		t.Fatalf("stamps = %v; only the old one is read again", got)
+	}
+	var by string
+	if err := pg.Pool().QueryRow(ctx, `
+		SELECT s.reviewed_by FROM statements s JOIN playbook_statements ps ON ps.statement_id = s.id
+		WHERE ps.playbook_id = $1 AND s.key = $2::uuid`, page, keys[0]).Scan(&by); err != nil || by != "test" {
+		t.Fatalf("by = %q err = %v; who approved it stays", by, err)
+	}
+}
+
+// A statement can hold a question and not answer it. Once the section reader
+// has said so, the research agent may propose that no law answers it.
+func TestPageLoop_noLawWhereTheReaderFailedTheAnswer(t *testing.T) {
+	pg, page, keys := sectionPage(t)
+	ctx := context.Background()
+	if _, err := pg.Pool().Exec(ctx, `
+		UPDATE statements s SET concept_id = (SELECT id FROM concepts WHERE slug = 'duty-to-mitigate')
+		FROM playbook_statements ps WHERE ps.statement_id = s.id AND ps.playbook_id = $1 AND s.key = $2::uuid`, page, keys[0]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pg.Pool().Exec(ctx, `
+		INSERT INTO citations (statement_id, source_id, locator, quote)
+		SELECT ps.statement_id, src.id, '1', 'a statute' FROM playbook_statements ps
+		JOIN statements s ON s.id = ps.statement_id, (SELECT id FROM sources WHERE kind = 'statute' ORDER BY id DESC LIMIT 1) src
+		WHERE ps.playbook_id = $1 AND s.key = $2::uuid`, page, keys[0]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pg.Pool().Exec(ctx, `
+		INSERT INTO topic_questions (topic_id, concept_id, role, stage, position, answer)
+		SELECT pb.topic_id, c.id, 'must', $2, 10, '' FROM playbooks pb, concepts c
+		WHERE pb.id = $1 AND c.slug = 'duty-to-mitigate'`, page, secLeave); err != nil {
+		t.Fatal(err)
+	}
+	research, err := pg.MintAgent(ctx, "test-run", store.RoleResearch, page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	propose := func() error {
+		return pg.ProposeNoLaw(ctx, page, research, "duty-to-mitigate", []string{"the rental act"})
+	}
+	if err := propose(); err == nil || !strings.Contains(err.Error(), "still has to answer") {
+		t.Fatalf("err = %v; an answered question takes no proposal", err)
+	}
+	if _, err := pg.Pool().Exec(ctx, `
+		INSERT INTO section_reads (playbook_id, stage, verdict, reason, section_hash, read_by)
+		VALUES ($1, $2, 'fail', 'does not answer it', 'x', 'test')`, page, secLeave); err != nil {
+		t.Fatal(err)
+	}
+	if err := propose(); err != nil {
+		t.Fatalf("err = %v; the reader said the statement does not answer it", err)
+	}
+}

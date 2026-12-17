@@ -37,6 +37,7 @@ import (
 //	                          stop on a page and say why, for a person
 //	triage loop release <page-id> -session <name>
 //	triage loop hold <page-id> -reason <why> [-until YYYY-MM-DD] -by <name>
+//	triage loop reread <draft-id>...                  statements approved before the reader's present rules are read again
 //	triage loop reset <draft-id>                      throw away a draft only the loop wrote; the next run starts from the live page
 //
 
@@ -81,6 +82,23 @@ func loop(ctx context.Context, pg *store.PG, args []string) {
 			fatal(err)
 		}
 		fmt.Printf("page %d: to-do %d filed on %d statement(s)\n", id, flagID, len(ks))
+	case "reread":
+		// A draft with nothing failing, whose statements were approved
+		// under older rules: they count as unread again.
+		if len(args) < 2 {
+			fatal(errors.New("loop reread: name the draft ids"))
+		}
+		for _, a := range args[1:] {
+			id, err := strconv.ParseInt(a, 10, 64)
+			if err != nil {
+				fatal(fmt.Errorf("loop reread: page id: %w", err))
+			}
+			n, err := pg.RereadPage(ctx, id)
+			if err != nil {
+				fatal(err)
+			}
+			fmt.Printf("page %d: %d statement(s) to read again\n", id, n)
+		}
 	case "retry":
 		fs := flag.NewFlagSet("loop retry", flag.ExitOnError)
 		reason := fs.String("reason", "", "what was fixed in the command since the page stuck")

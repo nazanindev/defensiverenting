@@ -751,8 +751,50 @@ func (pg *PG) ClaimPage(ctx context.Context, playbookID int64, session string) e
 			_ = tx.QueryRow(ctx, `SELECT claimed_by FROM page_work WHERE playbook_id = $1`, playbookID).Scan(&by)
 			return fmt.Errorf("%w: %s", ErrPageClaimed, by)
 		}
-		return nil
+		_, err = dropOldStamps(ctx, tx, playbookID)
+		return err
 	})
+}
+
+// LoopReadSince is when the reader's present rules began. A statement on a
+// draft that was approved before it is read again: its approval was given
+// under older rules, and the loop would otherwise skip it for good
+// (decided 2026-12-17, after pages passed with statements no quote backed).
+// Move it forward only when the reader's rules change in a way that old
+// approvals do not meet.
+var LoopReadSince = time.Date(2026, 12, 17, 21, 30, 0, 0, time.UTC)
+
+// dropOldStamps makes every statement of a draft that was approved before
+// LoopReadSince unread. Who approved it and when stay on the statement. It
+// touches drafts only, on a topic the loop reads section by section, and
+// never a statement a published page also holds.
+func dropOldStamps(ctx context.Context, tx pgx.Tx, playbookID int64) (int, error) {
+	tag, err := tx.Exec(ctx, `
+		UPDATE statements s SET reviewed_hash = ''
+		FROM playbook_statements ps
+		JOIN playbooks pb ON pb.id = ps.playbook_id AND pb.status = 'draft'
+		JOIN topics t ON t.id = pb.topic_id AND t.section_read
+		WHERE ps.playbook_id = $1 AND s.id = ps.statement_id
+		  AND s.last_reviewed_at < $2 AND s.reviewed_hash <> ''
+		  AND NOT EXISTS (
+			SELECT 1 FROM playbook_statements o JOIN playbooks op ON op.id = o.playbook_id
+			WHERE o.statement_id = s.id AND op.status = 'published')`, playbookID, LoopReadSince)
+	if err != nil {
+		return 0, err
+	}
+	return int(tag.RowsAffected()), nil
+}
+
+// RereadPage makes the old approvals of a draft count as unread, for a page
+// with nothing failing that a run would not take otherwise.
+func (pg *PG) RereadPage(ctx context.Context, playbookID int64) (int, error) {
+	n := 0
+	err := pgx.BeginTxFunc(ctx, pg.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		var err error
+		n, err = dropOldStamps(ctx, tx, playbookID)
+		return err
+	})
+	return n, err
 }
 
 // openWork counts what is left for the agent on a page: failing checks,

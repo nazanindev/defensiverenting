@@ -94,7 +94,16 @@ func (pg *PG) ProposeNoLaw(ctx context.Context, playbookID int64, token, concept
 	weak := pa.Input.isCore(concept) && pa.Input.Guide[concept] == "" && pa.Input.WeakOnly(concept)
 	// Or the record is filed and the page says nothing: the search now is
 	// for what a guide says (decided 2026-12-13).
-	if !open && !weak && !pa.Input.Silent(concept) {
+	// Or a statement holds the question and the section reader said it does
+	// not answer it: the search is for the answer the page lacks (decided
+	// 2026-12-17).
+	missed := false
+	if !open && !weak && pa.Input.isCore(concept) {
+		if missed, err = pg.readerFailedAnswer(ctx, playbookID, concept); err != nil {
+			return err
+		}
+	}
+	if !open && !weak && !missed && !pa.Input.Silent(concept) {
 		return fmt.Errorf("%q is not a question this page still has to answer, and its answer does not rest on a guide or legal aid alone", concept)
 	}
 	_, err = pg.pool.Exec(ctx, `
@@ -103,6 +112,23 @@ func (pg *PG) ProposeNoLaw(ctx context.Context, playbookID int64, token, concept
 		DO UPDATE SET searched = EXCLUDED.searched, proposed_by = EXCLUDED.proposed_by, created_at = NOW()`,
 		playbookID, concept, searched, tokenHash(token))
 	return err
+}
+
+// readerFailedAnswer says the last section read of the section that holds
+// the concept's statement failed it.
+func (pg *PG) readerFailedAnswer(ctx context.Context, playbookID int64, concept string) (bool, error) {
+	var failed bool
+	err := pg.pool.QueryRow(ctx, `
+		SELECT COALESCE(bool_or(last.verdict = 'fail'), false)
+		FROM (
+			SELECT DISTINCT ON (r.stage) r.stage, r.verdict FROM section_reads r
+			WHERE r.playbook_id = $1 ORDER BY r.stage, r.created_at DESC, r.id DESC) last
+		WHERE last.stage IN (
+			SELECT ps.stage FROM playbook_statements ps
+			JOIN statements s ON s.id = ps.statement_id
+			JOIN concepts c ON c.id = s.concept_id
+			WHERE ps.playbook_id = $1 AND c.slug = $2)`, playbookID, concept).Scan(&failed)
+	return failed, err
 }
 
 // ProposeNoStep records the research agent's finding that the law lets the
