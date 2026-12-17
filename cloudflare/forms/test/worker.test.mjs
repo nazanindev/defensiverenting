@@ -9,6 +9,7 @@ import { test, describe } from "node:test";
 
 import { clamp, problemOf, sameSiteURL, validEmail } from "../src/fields.js";
 import { base64, encodeWord, headerSafe, mime, wrap76 } from "../src/mime.js";
+import { likelySales } from "../src/sales.js";
 
 const SITE = "https://renterlaw.org";
 
@@ -145,5 +146,33 @@ describe("mime helpers", () => {
 
   test("encodeWord leaves plain ASCII alone", () => {
     assert.equal(encodeWord("[RenterLaw] Report: /j/boston"), "[RenterLaw] Report: /j/boston");
+  });
+});
+
+describe("likelySales", () => {
+  test("labels domain and SEO pitches", () => {
+    for (const msg of [
+      "I'm offering TenantFriend.com for $2,595 through Atom. https://www.atom.com/name/TenantFriend",
+      "The domain RentHelp.org is available for purchase.",
+      "We build high quality backlinks for nonprofit sites.",
+      "Would you accept a guest post on renter budgeting?",
+      "Our SEO services can get you ranking on the first page of Google.",
+      "Boost your domain authority in 30 days.",
+    ]) {
+      assert.ok(likelySales(msg), `should label: ${msg}`);
+    }
+  });
+
+  test("leaves renters and help orgs alone", () => {
+    for (const msg of [
+      "My landlord kept my deposit and I don't know what to do. Can you help?",
+      "The page for Boston repairs links to a site that is down.",
+      "We are a legal aid group and would like a partnership to list our clinic.",
+      "My landlord says the city is taking the building by eminent domain.",
+      "Is there an offer of relocation money if I have to move out?",
+      "I paid $1,200 rent and the landlord says it was late.",
+    ]) {
+      assert.ok(!likelySales(msg), `should not label: ${msg}`);
+    }
   });
 });

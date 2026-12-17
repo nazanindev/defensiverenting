@@ -21,6 +21,7 @@ import {
   sameSiteURL,
   validEmail,
 } from "./fields.js";
+import { likelySales } from "./sales.js";
 
 const MAX_PER_HOUR = 5;
 
@@ -181,10 +182,14 @@ const PROBLEM_LABELS = {
 };
 
 async function notify(env, s) {
-  const subject =
+  let subject =
     s.kind === "report"
       ? `[RenterLaw] ${PROBLEM_LABELS[s.problem] || "Report"}: ${s.page_url || "site"}`
       : `[RenterLaw] Contact from ${s.name || s.email || "a reader"}`;
+  // A label, never a block. See sales.js.
+  if (likelySales(s.name, s.org_name, s.message)) {
+    subject = subject.replace("[RenterLaw]", "[RenterLaw] [likely sales]");
+  }
 
   const lines = [];
   if (s.page_url) lines.push(`Page:    ${env.SITE_ORIGIN}${s.page_url}`);
