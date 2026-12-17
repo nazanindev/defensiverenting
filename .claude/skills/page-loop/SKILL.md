@@ -117,6 +117,7 @@ A page goes to a person as stuck only after the research agent has tried it. A s
 - A change names one failing check (`check`, and `key` when the check sits on a statement) and carries one or more moves. All its moves are judged together.
 - It is kept only if that check got better and no other check got worse. A discarded change says why. Read the reason before the next try.
 - A change comes only from an agent of the run that holds the page.
+- **One to-do, one change.** A to-do closes with the first change that names it. Work that takes two changes (two removals, or a removal and a rewording) is filed as two to-dos, or the second half is refused.
 - **Cuts first.** While the page is over its size, a statement fix for another check is discarded. Cut or merge to size, then fix statements.
 - A locked statement passes every check and has no to-do. `words`, `quote`, `label` and `claim` moves on it are refused. `remove`, `merge`, `order`, `add`, `tip` and `untip` may act on it.
 - Each kind may touch only its own part:
