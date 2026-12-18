@@ -65,7 +65,7 @@ const THIN = {
 3. A step: write to the landlord, and keep a record.
 4. Retaliation, where a statute protects a renter who complains. It lists only what the statute lists.
 5. The locks answer. Where two searches found nothing, it says "We found no law or court ruling on whether you can change your locks." and stops, with the notes no-law-locks and change-locks-risk under it.
-Two statements that rest on the same sentence of one source are one statement: merge them. A short page does not send the renter to end the lease, to ask for a stalking order, or into the steps of an eviction case. A page with eight statements is full.`,
+Two statements on the same question that rest on the same sentence of one source are one statement: merge them. Two statements on two different must questions stay two, even when one sentence of a guide backs both: each question needs its own answer. A short page does not send the renter to end the lease, to ask for a stalking order, or into the steps of an eviction case. A page with eight statements is full.`,
   },
 }
 const thinShape = (p) => (isThin(p) && THIN[topic] ? `\n${THIN[topic].shape}\n` : '')
