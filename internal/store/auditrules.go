@@ -55,6 +55,10 @@ type AuditStatement struct {
 	Citations []QualityCitation
 }
 
+// firstSectionTips are the tips that sit under a statement of the page's
+// first section, on every page that carries them.
+var firstSectionTips = map[string]bool{"lease-entry-rules": true}
+
 // AuditNote is a page note or tip on the page.
 type AuditNote struct {
 	Slug         string
@@ -869,6 +873,23 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 		onPage := map[string]bool{}
 		for _, n := range in.Notes {
 			onPage[n.Slug] = true
+		}
+		// A tip the reader needs before anything else sits in the page's
+		// first section (decided 2026-12-17): where the law is thin, the
+		// lease is the first thing to read.
+		if len(in.Statements) > 0 {
+			first := in.Statements[0].Stage
+			for _, n := range in.Notes {
+				if !firstSectionTips[n.Slug] || n.StatementKey == "" {
+					continue
+				}
+				for i, st := range in.Statements {
+					if st.Key == n.StatementKey && st.Stage != first {
+						add(AuditWarnings, "note-misplaced", i+1, false,
+							fmt.Sprintf("the tip %q sits under statement %d and goes in the first section, %q: move it under the first statement there that it fits, with an untip and a tip move in one change", n.Slug, i+1, first))
+					}
+				}
+			}
 		}
 		for _, a := range in.Shape.Advice {
 			switch {

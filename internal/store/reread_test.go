@@ -116,3 +116,31 @@ func TestPageLoop_noLawWhereTheReaderFailedTheAnswer(t *testing.T) {
 		t.Fatalf("err = %v; the reader said the statement does not answer it", err)
 	}
 }
+
+// The tip that sends the renter to their lease sits in the page's first
+// section.
+func TestPageAudit_leaseTipSitsInTheFirstSection(t *testing.T) {
+	in := store.AuditInput{
+		Language: "en", PageKind: "situation", Shape: &store.TopicShape{},
+		Statements: []store.AuditStatement{
+			{Key: "a", Stage: "When your landlord can come in", Body: "Your landlord must give you 24 hours' notice in writing before coming in."},
+			{Key: "b", Stage: "Can you say no", Body: "You can say no to an entry at night."},
+		},
+	}
+	misplaced := func(key string) int {
+		in.Notes = []store.AuditNote{{Slug: "lease-entry-rules", Kind: "tip", StatementKey: key}}
+		n := 0
+		for _, f := range store.PageAuditChecks(in) {
+			if f.Code == "note-misplaced" && strings.Contains(f.Detail, "first section") {
+				n++
+			}
+		}
+		return n
+	}
+	if got := misplaced("a"); got != 0 {
+		t.Fatalf("the tip under a first-section statement: %d findings, want 0", got)
+	}
+	if got := misplaced("b"); got != 1 {
+		t.Fatalf("the tip under a later section: %d findings, want 1", got)
+	}
+}
