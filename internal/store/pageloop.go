@@ -1166,12 +1166,15 @@ func (pg *PG) PageWork(ctx context.Context, playbookID int64) (PageWorkState, er
 type PageLoopAudit struct {
 	// IntroRule is what the topic asks of a page's own intro lines.
 	IntroRule string
-	Status    string
-	Topic     string
-	Findings  []AuditFinding
-	Gaps      []AuditConcept
-	Unlocked  map[string]bool
-	Keys      []string
+	// Short says the place has little law on the topic and its page is a
+	// short one.
+	Short    bool
+	Status   string
+	Topic    string
+	Findings []AuditFinding
+	Gaps     []AuditConcept
+	Unlocked map[string]bool
+	Keys     []string
 }
 
 // AuditPage judges one page and says which of its statements are unlocked.
@@ -1191,6 +1194,7 @@ func (pg *PG) AuditPage(ctx context.Context, playbookID int64) (PageLoopAudit, e
 	if sh := pa.Input.Shape; sh != nil {
 		out.IntroRule = sh.Scope.IntroOpens
 	}
+	_, out.Short = pa.Input.Short()
 	return out, nil
 }
 

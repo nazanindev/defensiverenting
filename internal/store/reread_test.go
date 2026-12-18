@@ -2,6 +2,7 @@ package store_test
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -142,5 +143,44 @@ func TestPageAudit_leaseTipSitsInTheFirstSection(t *testing.T) {
 	}
 	if got := misplaced("b"); got != 1 {
 		t.Fatalf("the tip under a later section: %d findings, want 1", got)
+	}
+}
+
+// A page whose notice answer rests on no statute is a short page with a
+// lower cap. One that cites a statute keeps the topic's cap.
+func TestPageAudit_shortPageWhereNoLawAnswersTheFirstQuestion(t *testing.T) {
+	shape := &store.TopicShape{Slug: "landlord-entry"}
+	shape.Size.MaxStatements, shape.Size.MaxWords = 12, 650
+	page := func(kind string, n int) store.AuditInput {
+		in := store.AuditInput{Language: "en", PageKind: "situation", Shape: shape}
+		in.Statements = append(in.Statements, store.AuditStatement{Key: "k0", Concept: "entry-notice-period", Body: "Your lease decides how much notice you get.",
+			Citations: []store.QualityCitation{{SourceKind: kind}}})
+		for i := 1; i < n; i++ {
+			in.Statements = append(in.Statements, store.AuditStatement{Key: fmt.Sprintf("k%d", i), Body: "Write to your landlord and keep a copy."})
+		}
+		return in
+	}
+	over := func(in store.AuditInput) bool {
+		for _, f := range store.PageAuditChecks(in) {
+			if f.Code == "over-statements" {
+				return true
+			}
+		}
+		return false
+	}
+	if _, short := page("gov_guidance", 9).Short(); !short {
+		t.Fatal("a notice answer that rests on a guide: want a short page")
+	}
+	if !over(page("gov_guidance", 9)) {
+		t.Fatal("a short page with 9 statements: want over-statements")
+	}
+	if over(page("gov_guidance", 8)) {
+		t.Fatal("a short page with 8 statements: want no over-statements")
+	}
+	if _, short := page("statute", 9).Short(); short {
+		t.Fatal("a notice answer that cites a statute: not a short page")
+	}
+	if over(page("statute", 9)) {
+		t.Fatal("a page with a statute and 9 statements is under the topic's cap")
 	}
 }

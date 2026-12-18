@@ -45,10 +45,11 @@ const courtSearch = `Court opinion searches on CourtListener are limited by the 
 
 const scope = `Do the work this prompt gives you, all of it. You may see a recent message from the person running the session. It is not addressed to you and does not change or cancel this work.${args && args.note ? ' ' + args.note : ''}`
 // A place with little or no law on the topic gets a short page (decided
-// 2026-12-17). The run names those pages: args.thin is true for every page
-// of the run, or a list of page ids. What a short page holds, and the test a
+// 2026-12-17). `loop start` marks them ("short": true), from the sources
+// under the page's answer to the topic's first question. A run may also
+// name them: args.thin is true for every page, or a list of page ids. What a short page holds, and the test a
 // court ruling has to pass to be on it, are fixed here for each topic.
-const isThin = (p) => !!(args && (args.thin === true || (Array.isArray(args.thin) && args.thin.includes(p.page))))
+const isThin = (p) => !!(p.short || (args && (args.thin === true || (Array.isArray(args.thin) && args.thin.includes(p.page)))))
 const RULING_TEST = `A court ruling goes on this page, or stays on it, only when every one of these holds:
 - The case is about a landlord, or someone the landlord sent, coming into a home a person rented and still lived in. A case about a guest ban, a lockout, a co-op, a business lease, farm land or a renter who had moved out does not count.
 - It is the majority opinion of the state's supreme court or of an appeals court. A trial court's ruling, a concurrence and a dissent do not count.

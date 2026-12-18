@@ -300,17 +300,20 @@ type loopPageOut struct {
 	// every page, before and after the page's own. Intro is the page's
 	// own lines, the only ones an intro move changes. IntroRule is what
 	// the topic asks of them.
-	IntroTopicOpens  string               `json:"intro_topic_opens,omitempty"`
-	Intro            string               `json:"intro"`
-	IntroTopicCloses string               `json:"intro_topic_closes,omitempty"`
-	IntroRule        string               `json:"intro_rule,omitempty"`
-	LiveID           int64                `json:"live_id,omitempty"`
-	ClaimedBy        string               `json:"claimed_by,omitempty"`
-	StuckReason      string               `json:"stuck_reason,omitempty"`
-	PageFails        []loopFinding        `json:"page_fails,omitempty"`
-	Gaps             []store.AuditConcept `json:"gaps,omitempty"`
-	PageTodos        []pageFlagOut        `json:"page_todos,omitempty"`
-	PageNotes        []string             `json:"page_notes,omitempty"`
+	IntroTopicOpens  string `json:"intro_topic_opens,omitempty"`
+	Intro            string `json:"intro"`
+	IntroTopicCloses string `json:"intro_topic_closes,omitempty"`
+	IntroRule        string `json:"intro_rule,omitempty"`
+	// Short says the place has little law on the topic: the page is a
+	// short one, with a lower cap.
+	Short       bool                 `json:"short,omitempty"`
+	LiveID      int64                `json:"live_id,omitempty"`
+	ClaimedBy   string               `json:"claimed_by,omitempty"`
+	StuckReason string               `json:"stuck_reason,omitempty"`
+	PageFails   []loopFinding        `json:"page_fails,omitempty"`
+	Gaps        []store.AuditConcept `json:"gaps,omitempty"`
+	PageTodos   []pageFlagOut        `json:"page_todos,omitempty"`
+	PageNotes   []string             `json:"page_notes,omitempty"`
 	// NoLawWaiting is the questions a research agent found no law for, each
 	// waiting for a second search.
 	NoLawWaiting []string `json:"nolaw_waiting,omitempty"`
@@ -349,6 +352,7 @@ func loopPage(ctx context.Context, pg *store.PG, args []string) {
 		ClaimedBy: work.ClaimedBy, StuckReason: work.StuckReason, Gaps: audit.Gaps,
 		IntroTopicOpens: pw.Topic.IntroBefore, Intro: pw.IntroMD, IntroTopicCloses: pw.Topic.IntroAfter}
 	out.IntroRule = audit.IntroRule
+	out.Short = audit.Short
 	byKey := map[string][]loopFinding{}
 	for _, f := range audit.Findings {
 		if f.Key == "" {
@@ -490,6 +494,9 @@ type startRow struct {
 	Session string `json:"session"`
 	// Unread counts the statements the reader has not passed.
 	Unread int `json:"unread"`
+	// Short says the page is a short one: the workflow tells its agents
+	// what a short page holds.
+	Short bool `json:"short,omitempty"`
 }
 
 // loopStart takes the pages of a topic that have work left, as many as a
@@ -547,6 +554,9 @@ func loopStart(ctx context.Context, pg *store.PG, args []string) {
 			continue
 		}
 		row := startRow{Place: p.Place, Page: draft, Session: *session, Unread: p.Unread}
+		if a, err := pg.AuditPage(ctx, draft); err == nil {
+			row.Short = a.Short
+		}
 		for role, into := range map[string]*string{store.RoleFixer: &row.Fixer, store.RoleResearch: &row.Research, store.RoleReader: &row.Reader, store.RoleChecker: &row.Checker, store.RoleSection: &row.Section} {
 			if *into, err = pg.MintAgent(ctx, *session, role, draft); err != nil {
 				fatal(err)

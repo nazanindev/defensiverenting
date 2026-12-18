@@ -55,6 +55,41 @@ type AuditStatement struct {
 	Citations []QualityCitation
 }
 
+// A place with little law on a topic gets a short page (decided
+// 2026-12-17). shortPages names, for a topic, the question that decides it
+// and how many statements such a page holds.
+type shortPage struct {
+	Concept       string
+	MaxStatements int
+}
+
+var shortPages = map[string]shortPage{
+	"landlord-entry": {Concept: "entry-notice-period", MaxStatements: 8},
+}
+
+// Short says the page is a short one: its topic names a deciding question,
+// the page answers it, and no statute, regulation or ordinance backs that
+// answer. It returns the cap too.
+func (in AuditInput) Short() (int, bool) {
+	if in.Shape == nil {
+		return 0, false
+	}
+	sp, ok := shortPages[in.Shape.Slug]
+	if !ok {
+		return 0, false
+	}
+	i := firstWithConcept(in.Statements, []string{sp.Concept})
+	if i < 0 {
+		return 0, false
+	}
+	for _, c := range in.Statements[i].Citations {
+		if SourceTier(c.SourceKind) <= sourceTiers["statute"] {
+			return 0, false
+		}
+	}
+	return sp.MaxStatements, true
+}
+
 // firstSectionTips are the tips that sit under a statement of the page's
 // first section, on every page that carries them.
 var firstSectionTips = map[string]bool{"lease-entry-rules": true}
@@ -1039,9 +1074,16 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 				counted++
 			}
 		}
+		shortCap, short := in.Short()
+		if short && !in.City && shortCap < maxStatements {
+			maxStatements = shortCap
+		}
 		if sh.Size.MaxStatements > 0 && counted > maxStatements {
-			add(AuditShape, "over-statements", 0, false,
-				fmt.Sprintf("the page has %d statements, not counting the shared ones; the topic allows %d", counted, maxStatements))
+			detail := fmt.Sprintf("the page has %d statements, not counting the shared ones; the topic allows %d", counted, maxStatements)
+			if short && maxStatements == shortCap {
+				detail = fmt.Sprintf("the page has %d statements. No law here answers the topic's first question, so this is a short page and holds %d: merge statements that rest on the same sentence of one source, and cut what a renter can least use", counted, maxStatements)
+			}
+			add(AuditShape, "over-statements", 0, false, detail)
 		}
 		// A must question may have a second statement under a later stage
 		// (the judgment, after the hearing). It fails only when none of its
