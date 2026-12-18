@@ -56,7 +56,7 @@ const RULING_TEST = `A court ruling goes on this page, or stays on it, only when
 - The court states a rule in a sentence that can be quoted, and the statement gives that rule in one or two sentences. It does not tell the story of the case, and it draws no conclusion the court did not state.
 - A renter can use it: it says whether the landlord may come in, whether the renter may say no, or what a court can give a renter after a wrongful entry.
 - The statement says a court said it, and carries the note court-ruling-one-case under it.
-A page holds at most two statements that rest on a ruling, and each ruling is used once on the page. A ruling that fails any line is thrown out. It is not reworded to fit, and nothing takes its place.`
+A page holds at most two statements that rest on a ruling, and each rule a ruling states is said once on the page. A ruling that states two rules for two sections (when the landlord may come in, and what happens if the renter says no) may back one statement in each: each part sits in the section whose question it answers. A ruling that fails any line is thrown out. It is not reworded to fit, and nothing takes its place.`
 const THIN = {
   'landlord-entry': {
     shape: `This place has little or no law on when a landlord may come in. Its page is short, and that is right. Do not fill it. It holds one statement for each must question of the shape, and at most two more. The common statements are:
