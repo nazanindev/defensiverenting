@@ -113,7 +113,7 @@ The topic's shape: ${cmd} shape ${topic} -json
 
 A command that refuses says why. Do not look for a way around a refusal: do not use another token, another command, or SQL. Report it instead.
 Work only through these commands. Do not delete or edit files outside your own scratch files, and do not touch any cache.
-Other agents share the scratchpad. Keep your files in a folder of your own named for your page, such as page-${p.page}.
+Other agents share the scratchpad. Keep your files in a folder of your own there named for your page, such as page-${p.page}: in the scratchpad directory your session gives you, never in the project folder.
 Every fix is judged against the stored quote, never against what the source page says elsewhere.`
 
 const fixer = (p) => `You are the fixer for one page of the page loop.
