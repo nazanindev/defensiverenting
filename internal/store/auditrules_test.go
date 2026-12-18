@@ -1336,3 +1336,29 @@ func TestAwardWordings(t *testing.T) {
 		}
 	}
 }
+
+// A to-do that takes the law's citations off the answer to the topic's
+// first question may make the page a short page. Nothing else may get
+// worse, and a change that is not a to-do gets no such room.
+func TestJudgeToDoClaimMayMakeAShortPage(t *testing.T) {
+	over := AuditFinding{Code: "over-statements", Detail: "the page has 10 statements. No law here answers the topic's first question, so " + shortPageWords + " and holds 8"}
+	tier := AuditFinding{Code: "below-tier", Key: "a", Detail: "statement 1 states a legal rule but cites only guidance"}
+	other := AuditFinding{Code: "below-tier", Key: "b", Detail: "statement 2 states a legal rule but cites only guidance"}
+	plainOver := AuditFinding{Code: "over-statements", Detail: "the page has 13 statements; the topic allows 12"}
+	claim := []Move{{Kind: MoveClaim, Key: "a"}}
+	if why := judge(Change{Check: CheckTodo, Moves: claim}, nil, []AuditFinding{over, tier}); why != "" {
+		t.Errorf("to-do claim that makes a short page discarded: %s", why)
+	}
+	if why := judge(Change{Check: CheckTodo, Moves: claim}, nil, []AuditFinding{over, tier, other}); why == "" {
+		t.Error("a failure on another statement kept")
+	}
+	if why := judge(Change{Check: CheckTodo, Moves: claim}, nil, []AuditFinding{plainOver}); why == "" {
+		t.Error("a page over the ordinary cap kept")
+	}
+	if why := judge(Change{Check: CheckTodo, Moves: claim}, nil, []AuditFinding{tier}); why == "" {
+		t.Error("a claim that only weakens the sources kept")
+	}
+	if why := judge(Change{Check: "voice", CheckKey: "a", Moves: claim}, nil, []AuditFinding{over, tier}); why == "" {
+		t.Error("a change that is not a to-do kept")
+	}
+}

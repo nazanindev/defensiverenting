@@ -63,6 +63,9 @@ type shortPage struct {
 	MaxStatements int
 }
 
+// shortPageWords mark the cap finding of a short page.
+const shortPageWords = "this is a short page"
+
 var shortPages = map[string]shortPage{
 	"landlord-entry": {Concept: "entry-notice-period", MaxStatements: 8},
 }
@@ -1083,7 +1086,7 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 		if sh.Size.MaxStatements > 0 && counted > maxStatements {
 			detail := fmt.Sprintf("the page has %d statements, not counting the shared ones; the topic allows %d", counted, maxStatements)
 			if short && maxStatements == shortCap {
-				detail = fmt.Sprintf("the page has %d statements. No law here answers the topic's first question, so this is a short page and holds %d: merge statements that rest on the same sentence of one source, and cut what a renter can least use", counted, maxStatements)
+				detail = fmt.Sprintf("the page has %d statements. No law here answers the topic's first question, so "+shortPageWords+" and holds %d: merge statements that rest on the same sentence of one source, and cut what a renter can least use", counted, maxStatements)
 			}
 			add(AuditShape, "over-statements", 0, false, detail)
 		}

@@ -451,6 +451,30 @@ func judge(c Change, before, after []AuditFinding) string {
 	if c.Check == CheckTodo && removals(c) > 0 {
 		added = slices.DeleteFunc(added, func(f AuditFinding) bool { return f.Code == "gap" })
 	}
+	// A third. A to-do may ask for the law's citations to come off the
+	// statement that answers the topic's first question, because its words
+	// no longer say what they back. The page is then a short page: it is
+	// over the short cap, and that statement rests on a guide alone. The
+	// cuts and the no-law finding follow, and neither can go first: the cap
+	// does not fail and the finding is refused while the law is cited.
+	if c.Check == CheckTodo {
+		claimed := map[string]bool{}
+		for _, m := range c.Moves {
+			if m.Kind == MoveClaim {
+				claimed[normKey(m.Key)] = true
+			}
+		}
+		if len(claimed) > 0 && slices.ContainsFunc(added, func(f AuditFinding) bool {
+			return f.Code == "over-statements" && strings.Contains(f.Detail, shortPageWords)
+		}) {
+			added = slices.DeleteFunc(added, func(f AuditFinding) bool {
+				if f.Code == "over-statements" {
+					return true
+				}
+				return claimed[f.Key] && (f.Code == "below-tier" || f.Code == "nonprofit-alone")
+			})
+		}
+	}
 	if len(added) > 0 {
 		return fmt.Sprintf("it would add %d failing check(s): %s", len(added), findingList(added))
 	}
@@ -477,7 +501,7 @@ func judge(c Change, before, after []AuditFinding) string {
 
 // judgeRules says what judge holds.
 var judgeRules = []LoopRule{
-	{StageJudge, "Nothing gets worse", "A change that adds a failing check anywhere on the page is discarded. One exception: taking a warning or a tip out of a statement may leave the rest reading too hard. The words that stay did not change, and the next change makes them plainer. A second: a to-do that removes a statement may leave its question open, and the search for the law follows."},
+	{StageJudge, "Nothing gets worse", "A change that adds a failing check anywhere on the page is discarded. One exception: taking a warning or a tip out of a statement may leave the rest reading too hard. The words that stay did not change, and the next change makes them plainer. A second: a to-do that removes a statement may leave its question open, and the search for the law follows. A third: a to-do that takes the law's citations off the answer to the topic's first question may make the page a short page, over its cap and resting on a guide. The cuts and the no-law finding follow."},
 	{StageJudge, "The named check improves", "The check the change names must fail less than before. Fewer failures overall also counts, except for a removal."},
 	{StageJudge, "A cut lowers what its cap counts", "Over a cap by two, the page comes down one statement at a time. Each cut must lower the number that cap counts."},
 	{StageJudge, "A removal is judged on its cap alone", "Removing a statement also removes the failures on it. That is not a reason to keep the cut."},
