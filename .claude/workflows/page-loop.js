@@ -1,13 +1,14 @@
 export const meta = {
   name: 'page-loop',
   description: 'Run the page loop (ADR-037) on the pages a run has taken: a fixer, then a research agent if work is left, then a reader of each statement, then a reader of each section',
-  whenToUse: 'After `triage loop start <topic> -session <name>`. Pass { topic, pages: <its JSON output> } as args. After `loop start -read`, also pass readOnly: true, which skips the fixer. Optional args.cmd, default "bin/prod triage".',
+  whenToUse: 'After `triage loop start <topic> -session <name>`. Pass { topic, pages: <its JSON output> } as args. After `loop start -read`, also pass readOnly: true, which skips the fixer. With valuesOnly: true and pages: [{place, page}], it only files the rule values of pages that are already ready. Optional args.cmd, default "bin/prod triage".',
   phases: [
     { title: 'Fix', detail: 'one fixer per page, with the sources the page has', model: 'sonnet' },
     { title: 'Research', detail: 'pages with work left: new sources, then stuck' },
     { title: 'Second search', detail: 'a fresh agent searches again before "no law found" is filed' },
     { title: 'Read', detail: 'pages with nothing failing: every statement against its stored quote' },
     { title: 'Section read', detail: 'pages with every statement passed: does each section answer its heading' },
+    { title: 'Values', detail: 'pages that passed: the numbers the law sets go into the rule values table', model: 'sonnet' },
   ],
 }
 
@@ -26,6 +27,7 @@ const cmd = (args && args.cmd) || 'bin/prod triage'
 const topic = args && args.topic
 const pages = (args && args.pages) || []
 const readOnly = !!(args && args.readOnly)
+const valuesOnly = !!(args && args.valuesOnly)
 // Every agent but the fixer runs on the session's model unless the run names
 // another (args.model, such as "opus"): a full topic is more than one
 // model's usage limit holds (decided 2026-12-15).
@@ -308,6 +310,37 @@ const sectionWork = (p, sec) => `Every statement on this page has passed its own
 If the command says the page is not claimed by this run, claim it first: ${cmd} loop claim ${p.page} -session ${p.session}
 A section you change is read again, and so is a section a statement moves into. A section that passed and that you do not touch keeps its verdict, so change only what the to-do needs.`
 
+// The numbers a page gives go into the rule values table as the loop goes
+// (decided 2026-12-18), so the table of every place is filled by the same
+// run that read the law. The command holds each row to a verbatim quote of a
+// source it knows.
+const VALUES = {
+  type: 'object',
+  properties: {
+    filed: { type: 'array', items: { type: 'string' }, description: 'each row filed or already right: concept, condition if any, and the number' },
+    words: { type: 'array', items: { type: 'string' }, description: 'concept slugs where the law sets no number, so nothing was filed' },
+    left: { type: 'string', description: 'anything a person has to decide: a row on file that the page no longer backs, a number only a guide gives, a refusal' },
+  },
+  required: ['filed', 'words', 'left'],
+}
+const valuesAgent = (p) => `You file the numbers one finished page gives into the site's rule values table. You change nothing on the page.
+
+Topic: ${topic}. Place: ${p.place}. Page id: ${p.page}.
+${scope}
+
+The page: ${cmd} loop page ${p.page}   (its "place" is the place's slug)
+The topic's questions: ${cmd} shape ${topic}   (section 4 lists the must questions; one with a word such as days_where_set beside it takes a number, one with "-" does not)
+What is on file: ${cmd} values list -place <place slug> -concept <concept slug>
+
+For each question that takes a number, read the page's statements on it and their stored quotes.
+- A stored quote of a statute, a regulation or an ordinance sets a number (hours, days, dollars, a percent): file one row for it. Write values.json in a folder of your own in the scratchpad named page-${p.page}:
+  [{"place": "<place slug>", "concept": "<concept slug>", "kind": "days", "value": 1, "url": "<the citation's url>", "locator": "<its locator>", "quote": "<the stored quote, or the sentence of it that has the number, word for word>", "note": "<the number as the law says it, then one plain sentence: 24 hours. The law treats 24 hours as reasonable notice unless there is proof otherwise.>"}]
+  Kinds are days, dollars, months_of_rent, percent and count. Hours go in as days: 24 hours is 1, 48 hours is 2, 12 hours is 0.5. A second number for another case (notice sent by mail, a showing to buyers) is a second row with "condition" saying the case in a few plain words. The command refuses a condition the question does not list: then leave that row out and say so in "left".
+  Try it: ${cmd} values <the file's full path>   Then file it: ${cmd} values <the file's full path> -apply
+- The law sets no number (reasonable notice, or the page says we found no law, or only a guide, a legal aid page or a court ruling gives a number): file nothing and list the concept in "words". A number only a guide gives goes in "left" for a person.
+- A row already on file that says what the page says: leave it and list it in "filed". A row on file that the page no longer backs: do not remove it; say so in "left".
+A command that refuses says why. Do not look for a way around a refusal. Work only through these commands.`
+
 // The second searches and the work that follows them. "No law found" is
 // filed only after a second agent, told nothing of the first one's finding,
 // has searched too, and "the law sets no step" the same. The command holds
@@ -348,6 +381,11 @@ async function afterResearch(p, prev, depth = 1) {
   ].filter(Boolean).join(' ')
   const r = await agent(research(p, { left }), { ...strong, label: `guide ${p.place}`, phase: 'Research', schema: RESULT })
   return again({ ...prev, research: r })
+}
+
+if (valuesOnly) {
+  const filed = await pipeline(pages, async (p) => ({ values: await agent(valuesAgent(p), { label: `values ${p.place}`, phase: 'Values', model: 'sonnet', schema: VALUES }) }))
+  return pages.map((p, i) => ({ place: p.place, page: p.page, ...(filed[i] || { failed: true }) }))
 }
 
 const results = await pipeline(
@@ -406,6 +444,17 @@ const results = await pipeline(
       if (out.research && out.research.stuck_reason) return out
     }
     return out
+  },
+  async (prev, p) => {
+    // Values are filed for a page that came through whole: not stuck, every
+    // statement passed, no section failed or held.
+    const last = prev.research || prev.fix
+    if (last && last.stuck_reason) return prev
+    if (prev.read && prev.read.left > 0) return prev
+    const sec = prev.sections
+    if (!sec || sec.refused || sec.held || (sec.failed || []).length) return prev
+    const v = await agent(valuesAgent(p), { label: `values ${p.place}`, phase: 'Values', model: 'sonnet', schema: VALUES })
+    return { ...prev, values: v }
   },
 )
 
