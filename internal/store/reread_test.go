@@ -152,7 +152,7 @@ func TestPageAudit_shortPageWhereNoLawAnswersTheFirstQuestion(t *testing.T) {
 	shape := &store.TopicShape{Slug: "landlord-entry"}
 	shape.Size.MaxStatements, shape.Size.MaxWords = 12, 650
 	page := func(kind string, n int) store.AuditInput {
-		in := store.AuditInput{Language: "en", PageKind: "situation", Shape: shape}
+		in := store.AuditInput{Language: "en", PageKind: "situation", Place: "Texas", Shape: shape}
 		in.Statements = append(in.Statements, store.AuditStatement{Key: "k0", Concept: "entry-notice-period", Body: "Your lease decides how much notice you get.",
 			Citations: []store.QualityCitation{{SourceKind: kind}}})
 		for i := 1; i < n; i++ {
@@ -176,6 +176,11 @@ func TestPageAudit_shortPageWhereNoLawAnswersTheFirstQuestion(t *testing.T) {
 	}
 	if over(page("gov_guidance", 8)) {
 		t.Fatal("a short page with 8 statements: want no over-statements")
+	}
+	country := page("gov_guidance", 9)
+	country.Place = ""
+	if _, short := country.Short(); short {
+		t.Fatal("the page for the country is not a short page")
 	}
 	if _, short := page("statute", 9).Short(); short {
 		t.Fatal("a notice answer that cites a statute: not a short page")

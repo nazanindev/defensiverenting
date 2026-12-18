@@ -71,7 +71,9 @@ var shortPages = map[string]shortPage{
 // the page answers it, and no statute, regulation or ordinance backs that
 // answer. It returns the cap too.
 func (in AuditInput) Short() (int, bool) {
-	if in.Shape == nil {
+	// The page for the country sends the reader to their state. It is not
+	// a place with little law.
+	if in.Shape == nil || in.Place == "" {
 		return 0, false
 	}
 	sp, ok := shortPages[in.Shape.Slug]
