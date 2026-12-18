@@ -344,6 +344,9 @@ func collectIssues(ctx context.Context, q rowQuerier, cond string, args ...any) 
 	// positions, so fourteen unread statements are one line, not fourteen.
 	// The positions follow "statement(s)" so addedIssues can weigh them: a
 	// save that stamps one of two unread statements is fewer, not new.
+	// A statement the page loop asked the reader to read again counts as
+	// unread on that draft, though its approval still stands for the live
+	// page that shares it.
 	if err := scanIssueRows(ctx, q, `
 		SELECT pb.id, string_agg((ps.position + 1)::text, ', ' ORDER BY ps.position)
 		FROM playbook_statements ps
@@ -351,7 +354,9 @@ func collectIssues(ctx context.Context, q rowQuerier, cond string, args ...any) 
 		JOIN statements s ON s.id = ps.statement_id
 		JOIN statement_review_hash h ON h.statement_id = s.id
 		WHERE `+cond+`
-		  AND NOT (s.last_reviewed_at IS NOT NULL AND s.reviewed_hash = h.hash)
+		  AND (NOT (s.last_reviewed_at IS NOT NULL AND s.reviewed_hash = h.hash)
+		       OR EXISTS (SELECT 1 FROM statement_rereads rr
+		                  WHERE rr.playbook_id = pb.id AND rr.statement_id = s.id AND rr.read_at IS NULL))
 		GROUP BY pb.id`, args,
 		func(id int64, f []string) {
 			first := pos(strings.SplitN(f[0], ",", 2)[0])

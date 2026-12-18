@@ -189,3 +189,99 @@ func TestPageAudit_shortPageWhereNoLawAnswersTheFirstQuestion(t *testing.T) {
 		t.Fatal("a page with a statute and 9 statements is under the topic's cap")
 	}
 }
+
+// A draft that revises a live page shares statements with it. An old
+// approval on one stays, for the live page, and the draft still counts the
+// statement as unread until the reader has read it again.
+func TestPageLoop_sharedOldApprovalIsReadAgainOnTheDraft(t *testing.T) {
+	pg, page, keys := sectionPage(t)
+	ctx := context.Background()
+	if _, err := pg.Pool().Exec(ctx, `
+		UPDATE statements s SET last_reviewed_at = $2, reviewed_by = 'test', reviewed_hash = h.hash
+		FROM statement_review_hash h, playbook_statements ps
+		WHERE h.statement_id = s.id AND ps.statement_id = s.id AND ps.playbook_id = $1`, page, store.LoopReadSince.Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	// The live page: a copy of the draft's row that holds the first statement.
+	var cols string
+	if err := pg.Pool().QueryRow(ctx, `
+		SELECT string_agg(CASE WHEN column_name = 'status' THEN '''published''' ELSE quote_ident(column_name) END, ', ' ORDER BY ordinal_position)
+		       || '|' || string_agg(quote_ident(column_name), ', ' ORDER BY ordinal_position)
+		FROM information_schema.columns
+		WHERE table_name = 'playbooks' AND table_schema = current_schema() AND is_generated = 'NEVER' AND column_name <> 'id'`).Scan(&cols); err != nil {
+		t.Fatal(err)
+	}
+	sel, into, _ := strings.Cut(cols, "|")
+	var live int64
+	if err := pg.Pool().QueryRow(ctx, `INSERT INTO playbooks (`+into+`) SELECT `+sel+` FROM playbooks WHERE id = $1 RETURNING id`, page).Scan(&live); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pg.Pool().Exec(ctx, `
+		INSERT INTO playbook_statements (playbook_id, statement_id, position, stage)
+		SELECT $2, ps.statement_id, 0, ps.stage FROM playbook_statements ps JOIN statements s ON s.id = ps.statement_id
+		WHERE ps.playbook_id = $1 AND s.key = $3::uuid`, page, live, keys[0]); err != nil {
+		t.Fatal(err)
+	}
+	unread := func(id int64) string {
+		t.Helper()
+		issues, err := pg.AuthorPlaybookIssues(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, is := range issues {
+			if is.Code == "unreviewed-statement" {
+				return is.Detail
+			}
+		}
+		return ""
+	}
+	if got := unread(page); got != "" {
+		t.Fatalf("unread = %q; nothing is unread before the page is taken", got)
+	}
+	if err := pg.ClaimPage(ctx, page, "test-run"); err != nil {
+		t.Fatal(err)
+	}
+	pending, err := pg.RereadPending(ctx, page)
+	if err != nil || len(pending) != 1 || !pending[keys[0]] {
+		t.Fatalf("pending = %v err = %v; the shared statement waits for a second read", pending, err)
+	}
+	if got := unread(page); got == "" {
+		t.Fatal("the draft counts nothing as unread")
+	}
+	if got := unread(live); got != "" {
+		t.Fatalf("live unread = %q; the live page keeps its approval", got)
+	}
+	var by string
+	stampOf := func() string {
+		t.Helper()
+		if err := pg.Pool().QueryRow(ctx, `
+			SELECT s.reviewed_by FROM statements s JOIN statement_review_hash h ON h.statement_id = s.id
+			WHERE s.key = $1::uuid AND s.reviewed_hash = h.hash`, keys[0]).Scan(&by); err != nil {
+			t.Fatal(err)
+		}
+		return by
+	}
+	if stampOf() != "test" {
+		t.Fatalf("by = %q; the approval stays as it was", by)
+	}
+	// The other statements were not shared: their old approvals are dropped
+	// the old way. Pass every one, the shared one included.
+	for _, k := range keys {
+		if err := pg.PassStatement(ctx, page, k, store.PassEvidence{SourceURL: "https://example.org/law", Passage: "the words", Reason: "the quote says it"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := unread(page); got != "" {
+		t.Fatalf("unread = %q; the reader read every statement", got)
+	}
+	if stampOf() != "test" {
+		t.Fatalf("by = %q; a second read does not change the live page's approval", by)
+	}
+	// A second claim does not ask again.
+	if err := pg.ClaimPage(ctx, page, "test-run"); err != nil {
+		t.Fatal(err)
+	}
+	if pending, _ := pg.RereadPending(ctx, page); len(pending) != 0 {
+		t.Fatalf("pending = %v; a statement read again is not asked twice", pending)
+	}
+}

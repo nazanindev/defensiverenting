@@ -76,6 +76,18 @@ func (pg *PG) PassStatement(ctx context.Context, playbookID int64, key string, e
 			key, playbookID, ReasonAgentPass, evidence, ActorReviewAgent, note); err != nil {
 			return fmt.Errorf("record pass: %w", err)
 		}
+		// A statement the loop asked to be read again keeps the approval
+		// it has: a live page shares it. The pass answers the draft's
+		// record instead.
+		reread, err := tx.Exec(ctx, `
+			UPDATE statement_rereads SET read_at = NOW(), read_by = $3
+			WHERE playbook_id = $1 AND statement_id = $2 AND read_at IS NULL`, playbookID, stmtID, ActorReviewAgent)
+		if err != nil {
+			return err
+		}
+		if reread.RowsAffected() == 1 {
+			return nil
+		}
 		tag, err := tx.Exec(ctx, `
 			UPDATE statements s
 			   SET last_reviewed_at = NOW(), reviewed_by = $2, reviewed_hash = h.hash

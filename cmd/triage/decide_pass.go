@@ -92,8 +92,14 @@ func unstamped(ctx context.Context, pg *store.PG, only []int64) []passItem {
 		if pw.Status != "draft" || pw.Language != "en" {
 			continue
 		}
+		// A statement the loop asked to be read again is listed though it
+		// carries an approval.
+		again, err := pg.RereadPending(ctx, id)
+		if err != nil {
+			fatal(err)
+		}
 		for i, st := range pw.Statements {
-			if st.ReviewedAt != nil || st.Undecided {
+			if (st.ReviewedAt != nil && !again[st.Key]) || st.Undecided {
 				continue
 			}
 			it := passItem{PlaybookID: pw.ID, Key: st.Key, Page: pw.Jurisdiction.Name + " · " + pw.Topic.Name, Position: i + 1, BodyMD: st.BodyMD, Concept: st.ConceptSlug, Stage: st.Stage}

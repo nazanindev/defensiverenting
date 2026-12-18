@@ -751,7 +751,10 @@ func (pg *PG) ClaimPage(ctx context.Context, playbookID int64, session string) e
 			_ = tx.QueryRow(ctx, `SELECT claimed_by FROM page_work WHERE playbook_id = $1`, playbookID).Scan(&by)
 			return fmt.Errorf("%w: %s", ErrPageClaimed, by)
 		}
-		_, err = dropOldStamps(ctx, tx, playbookID)
+		if _, err = dropOldStamps(ctx, tx, playbookID); err != nil {
+			return err
+		}
+		_, err = askRereads(ctx, tx, playbookID)
 		return err
 	})
 }
@@ -785,6 +788,58 @@ func dropOldStamps(ctx context.Context, tx pgx.Tx, playbookID int64) (int, error
 	return int(tag.RowsAffected()), nil
 }
 
+// askRereads covers the statements dropOldStamps leaves alone: those a
+// published page also holds. The approval stays where it is, for the live
+// page. The draft gets a record that the statement is to be read again, and
+// it counts as unread on the draft until the reader has (decided
+// 2026-12-18, after drafts that revise a live page became ready with
+// statements the present rules do not pass). A record the reader answered
+// before LoopReadSince moved is asked again.
+func askRereads(ctx context.Context, tx pgx.Tx, playbookID int64) (int, error) {
+	tag, err := tx.Exec(ctx, `
+		INSERT INTO statement_rereads (playbook_id, statement_id)
+		SELECT ps.playbook_id, s.id
+		FROM playbook_statements ps
+		JOIN playbooks pb ON pb.id = ps.playbook_id AND pb.status = 'draft'
+		JOIN topics t ON t.id = pb.topic_id AND t.section_read
+		JOIN statements s ON s.id = ps.statement_id
+		JOIN statement_review_hash h ON h.statement_id = s.id
+		WHERE ps.playbook_id = $1
+		  AND s.last_reviewed_at < $2 AND s.reviewed_hash = h.hash
+		  AND EXISTS (
+			SELECT 1 FROM playbook_statements o JOIN playbooks op ON op.id = o.playbook_id
+			WHERE o.statement_id = s.id AND op.status = 'published')
+		ON CONFLICT (playbook_id, statement_id) DO UPDATE SET asked_at = NOW(), read_at = NULL, read_by = ''
+		WHERE statement_rereads.read_at < $2`, playbookID, LoopReadSince)
+	if err != nil {
+		return 0, err
+	}
+	return int(tag.RowsAffected()), nil
+}
+
+// RereadPending is the keys of the statements of a draft that wait for the
+// reader to read them again.
+func (pg *PG) RereadPending(ctx context.Context, playbookID int64) (map[string]bool, error) {
+	rows, err := pg.pool.Query(ctx, `
+		SELECT s.key::text FROM statement_rereads rr
+		JOIN playbook_statements ps ON ps.playbook_id = rr.playbook_id AND ps.statement_id = rr.statement_id
+		JOIN statements s ON s.id = rr.statement_id
+		WHERE rr.playbook_id = $1 AND rr.read_at IS NULL`, playbookID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var k string
+		if err := rows.Scan(&k); err != nil {
+			return nil, err
+		}
+		out[k] = true
+	}
+	return out, rows.Err()
+}
+
 // RereadPage makes the old approvals of a draft count as unread, for a page
 // with nothing failing that a run would not take otherwise.
 func (pg *PG) RereadPage(ctx context.Context, playbookID int64) (int, error) {
@@ -792,6 +847,11 @@ func (pg *PG) RereadPage(ctx context.Context, playbookID int64) (int, error) {
 	err := pgx.BeginTxFunc(ctx, pg.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		var err error
 		n, err = dropOldStamps(ctx, tx, playbookID)
+		if err != nil {
+			return err
+		}
+		m, err := askRereads(ctx, tx, playbookID)
+		n += m
 		return err
 	})
 	return n, err
