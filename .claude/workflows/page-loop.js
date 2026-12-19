@@ -137,12 +137,20 @@ Work until nothing fails, or until what is left needs a new source or was refuse
 If nothing fails: ${cmd} loop release ${p.page} -token ${p.fixer}
 Otherwise leave the page as it is and say in "left" what still fails: the statement, the check, and what a source would have to say.`
 
+// Rules of the topic the research agent is given up front, so a page does
+// not go round the section read to learn them.
+const topicRules = topic === 'landlord-entry' ? `Two rules of this topic, decided by the editor:
+- The section "If your landlord comes in without notice" opens with a step the renter takes before court. Look once in the state's law and the state's own guide for renters. Where neither gives one, add the site's own step first in the section: a statement that tells the renter to write to the landlord and ask them to follow the entry rules. It cites only the site's guidance (url "/editorial") and carries the ask-notice-in-writing tip. Do not search further for this step and do not file a "no step" finding for it.
+- The section "Your locks" answers one question: can I change the locks to keep my landlord out. A law that only helps a renter facing abuse from another person (a protective order, a lock change the landlord must make for a survivor) does not answer it and does not go on the page. Where that is the only lock law, treat the question as having no law.
+` : ''
+
 const research = (p, before) => `You are the research agent for one page of the page loop. A fixer has already worked it and left this:
 
 ${(before && before.left) || 'The fixer did not report. Read the page.'}
 ${p.lead ? `\nA lead for this page, from the session that started the run: ${p.lead}\nA lead is a place to look, not a source. Read it yourself and use it only if its words back the statement.\n` : ''}
 ${common(p)}
 ${courtSearch}
+${topicRules}
 ${thinShape(p)}${isThin(p) ? `Make one quick pass for rulings of this state's courts on a landlord coming into a rented home, unless the page's history shows it was made. It may use 6 of your CourtListener requests and no more.
 ${RULING_TEST}
 A statement already on the page that rests on a ruling is held to the same test. Where one fails it and no open to-do covers it, say so in "left" with its key: the reader will not pass it. A short page with no ruling on it is a finished page. List every ruling you looked at in "rulings", kept or thrown out, with the line of the test that decided it.
@@ -257,7 +265,7 @@ const SECTION_ASKS = {
     "A section fails when its statements are true but about something else. Example: under \"Your locks\", a statement that says a landlord may not lock a renter out does not say whether the renter can change the locks.",
     "\"When your landlord can come in\" answers: how much notice do I get, for what reasons may my landlord come in, and what about an emergency?",
     "\"Can you say no\" answers: can I refuse an entry, and what can happen to me if I do?",
-    "\"If your landlord comes in without notice\" answers: what can I do after an entry that broke the rules? Its first statement gives a step the renter can take before court, such as writing to the landlord to ask them to follow the entry rules. It fails when it opens with suing, a court case, a court order or ending the lease, or when it gives no step before court at all. The fix is then to find a source for that step (the state's law, the state's own guide for renters, then a legal aid group's guide) and put a statement on it first in the section. One exception: where the page's record says two searches found no such step, the section opens with the site's own statement that we looked for a step short of court and found none (it cites only the site), with a tip under it that gives the renter something to do, and the section passes on that. A statement about court or an eviction case never opens the section.",
+    "\"If your landlord comes in without notice\" answers: what can I do after an entry that broke the rules? Its first statement gives a step the renter can take before court, such as writing to the landlord to ask them to follow the entry rules. It fails when it opens with suing, a court case, a court order or ending the lease, or when it gives no step before court at all. The fix is then to find a source for that step (the state's law, the state's own guide for renters, then a legal aid group's guide) and put a statement on it first in the section. Where the state's law and the state's own guide give no such step, the section opens with the site's own step (decided 2026-12-18): a statement that tells the renter to write to the landlord and ask them to follow the entry rules, citing only the site's guidance, with the ask-notice-in-writing tip under it. The section passes on that. Most states have no law on this step, so the site's own step is the usual answer and not a fault. A statement about court or an eviction case never opens the section.",
     "Under \"If your landlord comes in without notice\", one statement on retaliation (can my landlord punish me for complaining), one on harassment or quiet enjoyment, and one on what record to keep are on the subject: the topic's shape allows one of each, and a renter who acts on a wrong entry is about to complain. Do not fail the section for one of each, and do not ask for it to be taken out.",
     "A statement that tells the renter two different things (for example what they can do, and what will not work in another kind of case) fails the section: the fix is to split it into two statements, each with the part of the quote that backs it.",
     "Two statements in one section that tell the renter the same thing fail the section, even when one cites a guide and the other the law. The fix is to cut the repeated part from one of them, so each says one thing.",
