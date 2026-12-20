@@ -437,8 +437,11 @@ const results = await pipeline(
     let out = prev
     for (let round = 1; round <= 3; round++) {
       const tag = round > 1 ? ` (${round})` : ''
-      // A -read page may have every statement passed already.
-      if (!(readOnly && round === 1 && p.unread === 0)) {
+      // The reader always runs. The count of unread statements in the run's
+      // row is taken before the claim, and the claim itself can ask for old
+      // approvals to be read again, so a row that says 0 may be wrong. A
+      // reader with nothing to read costs little.
+      if (true) {
         let read = await agent(reader(p), { ...strong, label: `read ${p.place}${tag}`, phase: 'Read', schema: READ })
         out = { ...out, read }
         // A reader with nothing to read sometimes reports that as a refusal.
