@@ -1424,11 +1424,14 @@ const (
 )
 
 // thinCount is how many must questions have no law on record: both
-// searches found none, whether or not a guide then answered.
+// searches found none, whether or not a guide then answered. A record that
+// the law gives no step before court is not counted: most states give
+// none, and a state with a full entry law is not a place where the law
+// says little.
 func (in AuditInput) thinCount() int {
 	n := 0
 	for _, c := range in.Core {
-		if in.NoLaw[c.Slug] || (stepBeforeCourt[c.Slug] && in.NoStep[c.Slug]) {
+		if in.NoLaw[c.Slug] {
 			n++
 		}
 	}

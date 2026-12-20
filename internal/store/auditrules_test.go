@@ -1362,3 +1362,21 @@ func TestJudgeToDoClaimMayMakeAShortPage(t *testing.T) {
 		t.Error("a change that is not a to-do kept")
 	}
 }
+
+// A state with a full entry law that gives no step before court is not a
+// place where the law says little: the record of that missing step does not
+// count toward the note at the top of the page.
+func TestThinLawDoesNotCountAMissingStepBeforeCourt(t *testing.T) {
+	in := AuditInput{
+		Shape: &TopicShape{Advice: []ShapeAdvice{{Slug: ThinLawNote, Kind: "page_note", Use: "where_it_fits"}}},
+		Core:  []AuditConcept{{Slug: "lock-change-rules"}, {Slug: "entry-penalties"}},
+		NoLaw: map[string]bool{"lock-change-rules": true}, NoStep: map[string]bool{"entry-penalties": true},
+	}
+	if in.ThinLaw() {
+		t.Fatal("one question with no law and a missing step before court made the page thin")
+	}
+	in.NoLaw["entry-penalties"] = true
+	if !in.ThinLaw() {
+		t.Fatal("two questions with no law did not make the page thin")
+	}
+}
