@@ -385,3 +385,26 @@ func TestStage_splitFollowersKeepTheLeadsStage(t *testing.T) {
 		t.Fatalf("named follower stage = %q (%q)", s.Stage, s.BodyMD)
 	}
 }
+
+// A draft that revises a live page took the statement out. The live page
+// still holds it until the draft is published, and that must not refuse the
+// record of a search that found no law.
+func TestCoverageRecord_liveStatementTheDraftTookOut(t *testing.T) {
+	pg, j := rulesFixture(t)
+	ctx := context.Background()
+	if err := ingestTagged(t, pg, j.ID, "security-deposits", "published", "", [2]string{"deposit-cap", ""}); err != nil {
+		t.Fatal(err)
+	}
+	rec := store.FileCoverageParams{
+		JurisdictionSlug: j.Slug, ConceptSlug: "deposit-cap", SourcesChecked: []string{"https://example.gov"}, By: "test",
+	}
+	if err := pg.FileCoverageRecord(ctx, rec); !errors.Is(err, store.ErrConceptAnswered) {
+		t.Fatalf("a record beside a live statement with no draft: %v", err)
+	}
+	if err := ingestTagged(t, pg, j.ID, "security-deposits", "draft", "", [2]string{"deposit-receipt", ""}); err != nil {
+		t.Fatal(err)
+	}
+	if err := pg.FileCoverageRecord(ctx, rec); err != nil {
+		t.Fatalf("a record once the draft took the statement out: %v", err)
+	}
+}

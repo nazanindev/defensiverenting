@@ -87,6 +87,9 @@ func (pg *PG) FileCoverageRecord(ctx context.Context, p FileCoverageParams) erro
 		if national && kind != "country" {
 			return fmt.Errorf("concept %q is answered nationally; a state needs no record for it", p.ConceptSlug)
 		}
+		// A live page that a draft revises does not count: the draft is what
+		// the page will say, and a statement the draft took out would
+		// otherwise refuse the record until the draft is published.
 		var answered bool
 		if err := tx.QueryRow(ctx, `
 			SELECT EXISTS (
@@ -95,6 +98,10 @@ func (pg *PG) FileCoverageRecord(ctx context.Context, p FileCoverageParams) erro
 				JOIN playbooks pb ON pb.id = ps.playbook_id
 				WHERE pb.jurisdiction_id = $1 AND s.concept_id = $2
 				  AND pb.status IN ('published', 'draft') AND pb.language = 'en'
+				  AND NOT (pb.status = 'published' AND EXISTS (
+				      SELECT 1 FROM playbooks d
+				      WHERE d.topic_id = pb.topic_id AND d.jurisdiction_id = pb.jurisdiction_id
+				        AND d.language = pb.language AND d.status = 'draft'))
 				  AND `+lawBackedSQL+`)`, jID, cID).Scan(&answered); err != nil {
 			return err
 		}
