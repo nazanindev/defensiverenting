@@ -291,6 +291,17 @@ if (pages.some((p) => p.section) && !sectionAsks) {
   throw new Error(`no section questions for ${topic}: add its headings to SECTION_ASKS before a run`)
 }
 
+// What only a reader of the whole page can see (decided 2026-12-19). The
+// statement reader takes one statement and its quote, so it passed pages a
+// fresh reader of the whole page then failed.
+const WHOLE_PAGE = `That reader saw one statement at a time. You see the page, and the stored quotes under each statement (its "citations" on the page). Use them for five checks it cannot make. A statement that fails one fails its section: give its key and say which check.
+- One place or one case given as general. A rule of one state on the page for the country, of one city on a state's page, or the result of one court case, said as if it held for every renter who reads the page. Read the quote: where it names one state, one city, one program or one renter's case, the statement must say so.
+- Wider than its quote. Read the statement as a renter would act on it, then read the quote. The statement fails where it covers more people, more cases or more money than the quote does ("your landlord pays for damage from an entry" when the law lists three cases), or where a plain word stands in for a narrower or wider one in the law ("without a good reason" for "unreasonable", which also covers the hour and the manner). Pass a plain rewording that keeps the reach of the quote. The first sentence is what a renter remembers: where it claims more than the quote and a later sentence narrows it, the statement still fails, and the fix is to put the limit in the first sentence ("in three cases").
+- A legal claim that rests only on the site's guidance. A statement whose only citation is the site's own ("/editorial") may give a step for the renter to take, a record to keep, or what a rule on the page means for the renter. It may not say what the law is, what a lease may do, or what a landlord or a court can do to the renter. Such a claim needs a source of its own or it leaves.
+- A risky step with no warning. A statement that tells the renter to move out, end the lease, hold back rent, refuse entry or change the locks must carry a tip or note under it, or at the top of the page, that names the risk. Read the tips and notes on the page before you fail it.
+- A statement a renter cannot follow. Read it once, as the renter. It fails where you cannot say in one sentence what it tells them, or where it says the same thing twice.
+These checks are about what a renter would wrongly believe or do. Do not fail a statement for a difference of wording that changes nothing for the renter.`
+
 const sectionReader = (p) => `You are the section reader for one page of the page loop. You did not write it. You change nothing.
 
 Topic: ${topic}. Place: ${p.place}. Page id: ${p.page}.
@@ -299,7 +310,9 @@ ${scope}
 See the page: ${cmd} loop page ${p.page}
 Its "sections" lists each section's heading, the questions the topic puts under it, and its state. Read the sections whose state is "unread" or "failed". A section whose state is "passed" has not changed since it was read: leave it out, and the command refuses a verdict for it. Its "statements" are in page order, each with its "stage" (its section) and the tips and notes under it. What each tip or note says: ${cmd} advice
 
-Another reader has already checked every statement against its source. Do not check sources. Read each section the way a renter would who came with the question in its heading, and give one verdict for it.
+Another reader has already checked every statement against its source, one statement at a time. Do not fetch sources. Read each section the way a renter would who came with the question in its heading, and give one verdict for it.
+
+${WHOLE_PAGE}
 
 First, before anything else, take the statements of each section one at a time and ask: does this statement answer this heading's question, for the renter this page is for? Name the question it answers in your own words. If that is a different question, the statement is off the subject and the section fails, even when another statement in the section does answer the heading, and even when the statement is true, useful and about the same object (a lock, a deposit, a repair). Say that it is off the subject and should be taken out, and give its key. Do not ask for an off-subject statement to be reworded, split or explained, and do not list its other faults: that work is wasted on a statement that leaves. Only then judge the statements that remain. Two rules that seem to clash are often a sign that one of them answers another question: check that first.
 
