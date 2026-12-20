@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nazanindev/defensiverenting/internal/store"
 )
@@ -202,5 +203,33 @@ func TestSectionRead_offByDefault(t *testing.T) {
 	}
 	if p := rowFor(t, pg, "rev-topic-"+t.Name(), page); p.SectionsUnread != 0 {
 		t.Fatalf("sections unread = %d on a topic with no section read", p.SectionsUnread)
+	}
+}
+
+// When the section reader is given new rules for a topic, a pass it gave
+// before does not stand, and an older failure does not count toward the hold.
+func TestSectionRead_aVerdictFromOlderRulesDoesNotStand(t *testing.T) {
+	pg, page, _ := sectionPage(t)
+	ctx := context.Background()
+	topic := "rev-topic-" + t.Name()
+	if _, err := pg.RecordSectionReads(ctx, page, "test-run", store.ActorPageLoop, []store.SectionVerdict{
+		{Stage: secLeave, Verdict: "pass"}, {Stage: secAfter, Verdict: "fail", Reason: "It does not answer."},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := sectionStatesOf(t, pg, page); got[secLeave] != store.SectionPassed || got[secAfter] != store.SectionFailed {
+		t.Fatalf("sections = %v", got)
+	}
+
+	store.SectionReadSince[topic] = time.Now().Add(time.Hour)
+	t.Cleanup(func() { delete(store.SectionReadSince, topic) })
+	ss, err := pg.PageSections(ctx, page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range ss {
+		if s.State != store.SectionUnread || s.Tries != 0 {
+			t.Fatalf("%s: state %s, failed before %d; an older verdict stands", s.Stage, s.State, s.Tries)
+		}
 	}
 }

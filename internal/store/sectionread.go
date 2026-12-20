@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -65,6 +66,19 @@ const sectionHashSQL = `
 	WHERE ps.playbook_id = ANY($1) AND ps.stage <> ''
 	GROUP BY ps.playbook_id, ps.stage, top.slugs
 	ORDER BY ps.playbook_id, min(ps.position)`
+
+// SectionReadSince is when the section reader's present rules began for a
+// topic. A verdict given before it does not stand: the section shows as
+// unread and is read again, and an older failure does not count toward the
+// hold. Move a topic's time forward when the section reader is given a rule
+// that would have failed a section it passed. On 2026-12-19 the reader of
+// landlord entry began to read each statement beside its stored quotes
+// (one place given as general, wider than its quote, a legal claim on the
+// site's guidance alone, a risky step with no warning), after a fresh reader
+// failed pages it had passed.
+var SectionReadSince = map[string]time.Time{
+	"landlord-entry": time.Date(2026, 12, 20, 1, 12, 0, 0, time.UTC),
+}
 
 // PageSection is one section of a page as the section read sees it.
 type PageSection struct {
@@ -146,12 +160,14 @@ func sectionStates(ctx context.Context, q rowQuerier, ids []int64) (map[int64][]
 	// the last retry a person asked for.
 	vrows, err := q.Query(ctx, `
 		SELECT DISTINCT ON (r.playbook_id, r.stage)
-		       r.playbook_id, r.stage, r.verdict, r.reason, r.section_hash,
-		       (SELECT count(*) FROM section_reads f
+		       r.playbook_id, r.stage, r.verdict, r.reason, r.section_hash, r.created_at, t.slug,
+		       COALESCE((SELECT array_agg(f.created_at) FROM section_reads f
 		        LEFT JOIN page_work w ON w.playbook_id = f.playbook_id
 		        WHERE f.playbook_id = r.playbook_id AND f.stage = r.stage AND f.verdict = 'fail'
-		          AND f.created_at > COALESCE(w.retry_at, '-infinity'::timestamptz))
+		          AND f.created_at > COALESCE(w.retry_at, '-infinity'::timestamptz)), '{}')
 		FROM section_reads r
+		JOIN playbooks pb ON pb.id = r.playbook_id
+		JOIN topics t ON t.id = pb.topic_id
 		WHERE r.playbook_id = ANY($1)
 		ORDER BY r.playbook_id, r.stage, r.created_at DESC, r.id DESC`, read)
 	if err != nil {
@@ -159,11 +175,21 @@ func sectionStates(ctx context.Context, q rowQuerier, ids []int64) (map[int64][]
 	}
 	for vrows.Next() {
 		var id int64
-		var stage, verdict, reason, hash string
-		var fails int
-		if err := vrows.Scan(&id, &stage, &verdict, &reason, &hash, &fails); err != nil {
+		var stage, verdict, reason, hash, topic string
+		var readAt time.Time
+		var failedAt []time.Time
+		if err := vrows.Scan(&id, &stage, &verdict, &reason, &hash, &readAt, &topic, &failedAt); err != nil {
 			vrows.Close()
 			return nil, err
+		}
+		// A read made under the section reader's older rules does not
+		// stand, and its failures do not count toward the hold.
+		since := SectionReadSince[topic]
+		fails := 0
+		for _, at := range failedAt {
+			if at.After(since) {
+				fails++
+			}
 		}
 		for i := range out[id] {
 			s := &out[id][i]
@@ -173,6 +199,9 @@ func sectionStates(ctx context.Context, q rowQuerier, ids []int64) (map[int64][]
 			s.Tries = fails
 			if hash != s.hash {
 				continue // the section changed since: the verdict no longer stands
+			}
+			if !readAt.After(since) {
+				continue // read under older rules: the section is read again
 			}
 			if verdict == "pass" {
 				s.State = SectionPassed
