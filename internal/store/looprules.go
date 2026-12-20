@@ -90,12 +90,27 @@ type gate struct {
 // triesUsed counts this job's discarded page moves for a check since the
 // last retry a person asked for.
 func (g *gate) triesUsed(check string) (int, error) {
+	// Every to-do shares the check "todo". A try discarded for an older
+	// to-do is not a try at the ones this change does: count from when the
+	// newest of them was filed.
+	var todoSince *time.Time
+	if check == CheckTodo && len(g.c.Resolves)+len(g.c.ResolvesFlags) > 0 {
+		if err := g.tx.QueryRow(g.ctx, `
+			SELECT max(at) FROM (
+				SELECT created_at AS at FROM statement_proposals WHERE id = ANY($1)
+				UNION ALL
+				SELECT created_at FROM page_flags WHERE id = ANY($2)) t`,
+			g.c.Resolves, g.c.ResolvesFlags).Scan(&todoSince); err != nil {
+			return 0, err
+		}
+	}
 	var used int
 	err := g.tx.QueryRow(g.ctx, `
 		SELECT count(DISTINCT change_id) FROM page_steps
 		WHERE playbook_id = $1 AND check_code = $2 AND NOT kept AND role = $5
-		  AND kind = ANY($3) AND created_at > COALESCE($4, '-infinity'::timestamptz)`,
-		g.c.PlaybookID, check, []string{MoveAdd, MoveRemove, MoveMerge, MoveOrder}, g.retryAt, g.c.Role).Scan(&used)
+		  AND kind = ANY($3) AND created_at > COALESCE($4, '-infinity'::timestamptz)
+		  AND created_at > COALESCE($6, '-infinity'::timestamptz)`,
+		g.c.PlaybookID, check, []string{MoveAdd, MoveRemove, MoveMerge, MoveOrder}, g.retryAt, g.c.Role, todoSince).Scan(&used)
 	return used, err
 }
 
