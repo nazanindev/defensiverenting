@@ -1352,6 +1352,62 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 			}
 		}
 	}
+	// Where the road ends (decided 2026-12-20). The section that opens with
+	// a step before court also tells the renter that court is there, as the
+	// last and hardest step. Where the law of the place gives a remedy, a
+	// statement says so from its source. Where none does, the site's note
+	// sits under the first step: the site cannot say what a court will do.
+	if sh := in.Shape; sh != nil && slices.ContainsFunc(sh.Advice, func(a ShapeAdvice) bool { return a.Slug == LastStepNote }) {
+		noteUnder := map[string]bool{}
+		for _, n := range in.Notes {
+			if n.Slug == LastStepNote {
+				noteUnder[n.StatementKey] = true
+			}
+		}
+		seen := map[string]bool{}
+		for _, q := range sh.Questions {
+			if !stepBeforeCourt[q.Slug] || q.Stage == "" || seen[q.Stage] {
+				continue
+			}
+			seen[q.Stage] = true
+			head, step, court, noted := -1, -1, -1, -1
+			for i, s := range in.Statements {
+				if s.Stage != q.Stage {
+					continue
+				}
+				if head < 0 {
+					head = i
+				}
+				if step < 0 && beforeCourtRe.MatchString(s.Body) {
+					step = i
+				}
+				if court < 0 && courtIsThere.MatchString(s.Body) {
+					court = i
+				}
+				if noteUnder[s.Key] {
+					noted = i
+				}
+			}
+			if head < 0 {
+				continue
+			}
+			if step < 0 {
+				step = head
+			}
+			switch {
+			case court < 0 && noted < 0:
+				add(AuditActionable, "last-step-missing", step+1, false,
+					fmt.Sprintf("the section %q never tells the renter that court is there as the last step. Where a statute or ruling of this place says what a court can give, or that the renter may end the lease, add a statement on it from that source, after the first step. Where none does, attach the note %q under statement %d", q.Stage, LastStepNote, step+1))
+			case court >= 0 && noted >= 0:
+				add(AuditWarnings, "note-misplaced", noted+1, false,
+					fmt.Sprintf("the note %q sits under statement %d, and statement %d already tells the renter about court from a source: remove the note", LastStepNote, noted+1, court+1))
+			}
+		}
+		if noteUnder[""] {
+			add(AuditWarnings, "note-misplaced", 0, false,
+				fmt.Sprintf("the note %q sits at the top of the page: it goes under the first step of its section, or nowhere", LastStepNote))
+		}
+	}
 	// A statement that cites a statute speaks as the law (decided
 	// 2026-12-13). Naming a guide as the one speaking ("A county court
 	// guide says") makes the rule read as someone's opinion. A statement
@@ -1721,6 +1777,14 @@ var stepBeforeCourt = map[string]bool{"entry-penalties": true}
 
 // NeedsStepSearch says a "no step" finding can be proposed for the question.
 func NeedsStepSearch(concept string) bool { return stepFromLaw[concept] || stepBeforeCourt[concept] }
+
+// LastStepNote is the site's note that court and moving out are the last
+// steps, for a section where no law of the place gives a court remedy.
+const LastStepNote = "court-or-move-out"
+
+// courtIsThere is a statement that tells the renter a court is an option:
+// suing, a court order, money a court can award.
+var courtIsThere = regexp.MustCompile(`(?i)\b(sue|suing|small claims|lawsuit)\b|\b(a|the) (court|judge) (can|may|could|must|will)\b|\b(ask|go to|take .{0,30} to) (a |the )?(court|judge)\b|\bin court\b|\bcourt order\b`)
 
 // sueRe is a statement sending the renter to court.
 var sueRe = regexp.MustCompile(`(?i)\byou (can|may|could) (then |also )?(sue|take (your|the) landlord to court|file (a|an) ([a-z]+ ){0,2}(case|lawsuit|claim|suit|action))\b|\bsue (your|the) landlord\b|\bsmall claims\b|\bif you win in court\b|\byou (can|may|could) (then |also )?(ask|go to) (a |the )?(court|judge)\b`)

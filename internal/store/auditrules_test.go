@@ -1427,3 +1427,44 @@ func TestReasonableIsExplained(t *testing.T) {
 		t.Errorf("flagged %q on a topic the rule is not on for", got)
 	}
 }
+
+// The section that opens with a step before court also says court is there:
+// a sourced statement where the law gives a remedy, the site's note where
+// none does.
+func TestLastStepIsSaid(t *testing.T) {
+	stage := "If your landlord comes in without notice"
+	site := []QualityCitation{{SourceKind: "editorial", URL: "/editorial"}}
+	law := []QualityCitation{{SourceKind: "statute", URL: "https://example.gov/s", Locator: "§ 1"}}
+	in := AuditInput{Language: "en", PageKind: "playbook",
+		Shape: &TopicShape{Slug: "landlord-entry",
+			Questions: []ShapeQuestion{{Slug: "entry-penalties", Stage: stage}},
+			Advice:    []ShapeAdvice{{Slug: LastStepNote, Kind: "page_note", Use: "where_it_fits"}}},
+		Statements: []AuditStatement{
+			{Key: "a", Stage: "When your landlord can come in", Body: "Your landlord must give 2 days of notice.", Citations: law},
+			{Key: "b", Stage: stage, Body: "Write down each time your landlord comes in.", Citations: site},
+			{Key: "c", Stage: stage, Body: "Write to your landlord and ask them to follow the notice rule.", Citations: site},
+		}}
+	find := func(code string) (keys []string) {
+		for _, f := range PageAuditChecks(in) {
+			if f.Code == code && strings.Contains(f.Detail, LastStepNote) {
+				keys = append(keys, f.Key)
+			}
+		}
+		return
+	}
+	if got := find("last-step-missing"); len(got) != 1 || got[0] != "c" {
+		t.Fatalf("no court statement and no note: flagged %v, want the first step", got)
+	}
+	in.Notes = []AuditNote{{Slug: LastStepNote, Kind: "page_note", StatementKey: "c"}}
+	if got := append(find("last-step-missing"), find("note-misplaced")...); len(got) != 0 {
+		t.Errorf("note under the first step: still flagged %v", got)
+	}
+	in.Statements = append(in.Statements, AuditStatement{Key: "d", Stage: stage, Body: "If your landlord breaks the entry rules, you can ask a court for money to cover your losses.", Citations: law})
+	if got := find("note-misplaced"); len(got) != 1 {
+		t.Errorf("a sourced court statement and the note: want the note removed, got %v", got)
+	}
+	in.Notes = nil
+	if got := find("last-step-missing"); len(got) != 0 {
+		t.Errorf("a sourced court statement: still flagged %v", got)
+	}
+}
