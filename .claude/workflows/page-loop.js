@@ -195,6 +195,8 @@ For each question, find out whether the law of ${p.place} says anything on it fo
 
 Then, for each question:
 - You found nothing at all, after you also looked for a state guide and for a legal aid group's guide (see below): ${cmd} loop nolaw-check ${p.page} -token ${p.checker} -concept <slug> -result none -searched "<every place you searched; separated by semicolons>"
+- What counts as "found" (decided 2026-12-20). A law that covers only a small group, such as renters in a mobile home park or renters facing abuse, does not answer the question for an ordinary renter: it is not a finding. A court ruling is a finding only if it passes this test; a ruling that fails any line is not a finding, and you answer as if you had not found it, naming it in -searched with the line it fails:
+${RULING_TEST}
 - You found law: ${cmd} loop nolaw-check ${p.page} -token ${p.checker} -concept <slug> -result found -searched "<...>" -note "<the source, its address, and the words that answer the question>"
 
 - You found no statute and no court ruling on a rented home, and a guide the state itself publishes for renters answers the question (a court's self-help booklet, an attorney general's manual, a state agency's guide; not a legal aid or other nonprofit page, and not a city's): ${cmd} loop nolaw-check ${p.page} -token ${p.checker} -concept <slug> -result guide -searched "<...>" -note "<the guide, its address, and its words that answer the question>"
