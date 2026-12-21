@@ -516,6 +516,7 @@ func (pg *PG) BackedAdviceOn(ctx context.Context, playbookID int64) (map[string]
 // statement on a page: the note that an answer rests on a guide or on
 // legal aid alone, where two questions on one page are answered that way
 // (decided 2026-12-15), and the note that sends the renter to local help
-// under each statement that says we found no law. Every other page note is
-// said once.
-var manyPlaceNotes = map[string]bool{NoLawGuideNote: true, NoLawLegalAidNote: true, NoLawHelpNote: true}
+// under each statement that says we found no law, and the note that a
+// ruling decides one case, under each statement that rests on a ruling
+// (decided 2026-12-20). Every other page note is said once.
+var manyPlaceNotes = map[string]bool{NoLawGuideNote: true, NoLawLegalAidNote: true, NoLawHelpNote: true, RulingNote: true}

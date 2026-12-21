@@ -555,21 +555,34 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 	// A statement that rests on a court ruling, with no statute beside it,
 	// tells the renter what one court decided for one person (decided
 	// 2026-12-14). The site's note says a judge may decide their case
-	// differently. It is said once on a page, under the first such
-	// statement.
+	// differently. It sits under every such statement (decided 2026-12-20;
+	// before, once on a page): a renter reads the statement they came for,
+	// and the second one on a page had no warning.
 	if uses[RulingNote] || noteOn[RulingNote] {
-		first := slices.IndexFunc(in.Statements, restsOnRuling)
-		at := noteKey[RulingNote]
-		switch {
-		case first >= 0 && !noteOn[RulingNote]:
-			add(AuditWarnings, "tip-missing", first+1, false,
-				fmt.Sprintf("statement %d rests on a court ruling with no statute beside it, and the page does not carry %q: attach it under statement %d", first+1, RulingNote, first+1))
-		case first >= 0 && at != in.Statements[first].Key:
-			add(AuditWarnings, "note-misplaced", first+1, false,
-				fmt.Sprintf("the note %q goes under statement %d, the first on this page that rests on a court ruling: move it there", RulingNote, first+1))
-		case first < 0 && noteOn[RulingNote]:
+		under := map[string]bool{}
+		top := false
+		for _, n := range in.Notes {
+			if n.Slug == RulingNote {
+				under[n.StatementKey] = true
+				top = top || n.StatementKey == ""
+			}
+		}
+		any := false
+		for i, st := range in.Statements {
+			rests := restsOnRuling(st)
+			any = any || rests
+			switch {
+			case rests && !under[st.Key]:
+				add(AuditWarnings, "tip-missing", i+1, false,
+					fmt.Sprintf("statement %d rests on a court ruling with no statute beside it, and does not carry %q: attach it under statement %d", i+1, RulingNote, i+1))
+			case !rests && under[st.Key]:
+				add(AuditWarnings, "note-misplaced", i+1, false,
+					fmt.Sprintf("the note %q sits under statement %d, which does not rest on a court ruling alone: remove it there", RulingNote, i+1))
+			}
+		}
+		if top || (!any && noteOn[RulingNote]) {
 			add(AuditWarnings, "note-misplaced", 0, false,
-				fmt.Sprintf("the page carries %q and no statement here rests on a court ruling alone: remove it", RulingNote))
+				fmt.Sprintf("the page carries %q where no statement rests on a court ruling alone: it goes under each statement that does, and nowhere else. Remove it", RulingNote))
 		}
 	}
 	concepts := make([]string, 0, len(noLawNotes))

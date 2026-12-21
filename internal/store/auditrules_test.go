@@ -1188,21 +1188,25 @@ func TestPageAuditRulingNote(t *testing.T) {
 		}
 		return n
 	}
-	if count("tip-missing") != 1 {
-		t.Errorf("no note: want it asked for once")
+	if count("tip-missing") != 2 {
+		t.Errorf("no note: want it asked for under each ruling statement")
 	}
 	in.Notes = []AuditNote{{Slug: RulingNote, Kind: "page_note", StatementKey: "c"}}
-	if count("note-misplaced") != 1 {
-		t.Errorf("note under the second ruling statement: want it moved to the first")
+	if count("tip-missing") != 1 || count("note-misplaced") != 0 {
+		t.Errorf("note under the second ruling statement only: want it asked for under the first, and nothing moved")
 	}
-	in.Notes[0].StatementKey = "b"
+	in.Notes = append(in.Notes, AuditNote{Slug: RulingNote, Kind: "page_note", StatementKey: "b"})
 	if count("tip-missing")+count("note-misplaced") != 0 {
-		t.Errorf("note under the first ruling statement: still fails")
+		t.Errorf("note under both ruling statements: still fails")
+	}
+	in.Notes = append(in.Notes, AuditNote{Slug: RulingNote, Kind: "page_note", StatementKey: "a"})
+	if count("note-misplaced") != 1 {
+		t.Errorf("note under a statute statement: want it removed there")
 	}
 	in.Statements = in.Statements[:1]
-	in.Notes[0].StatementKey = "a"
+	in.Notes = []AuditNote{{Slug: RulingNote, Kind: "page_note", StatementKey: ""}}
 	if count("note-misplaced") != 1 {
-		t.Errorf("note on a page with no ruling statement: want it removed")
+		t.Errorf("note at the top of a page with no ruling statement: want it removed")
 	}
 }
 
