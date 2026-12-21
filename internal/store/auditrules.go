@@ -299,6 +299,22 @@ func (in AuditInput) WeakOnly(concept string) bool {
 	return n > 0
 }
 
+// reasonableTopics is the topics whose pages must say what "reasonable"
+// means for the renter. Add a topic once its pages have been read for it.
+var reasonableTopics = map[string]bool{"landlord-entry": true}
+
+var (
+	// reasonableNotice is reasonable notice, time or hours.
+	reasonableNotice = regexp.MustCompile(`(?i)\breasonabl[ey]\b[^.]{0,40}\b(notice|times?|hours?)\b|\b(notice|times?|hours?)\b[^.]{0,30}\b(is|are|was|be|as) reasonable\b`)
+	// reasonableRefuse is the limit on a renter's refusal.
+	reasonableRefuse = regexp.MustCompile(`(?i)\bunreasonabl[ey]\b[^.]{0,60}\b(refus\w*|say(ing)? no|withhold\w*|consent)\b|\b(refus\w*|say(ing)? no|withhold\w*|consent)\b[^.]{0,60}\bunreasonabl[ey]\b|\b(a|no|any) (good|fair) reason\b`)
+	// countOfTime is a number of hours, days or weeks.
+	countOfTime = regexp.MustCompile(`(?i)\b\d+\s*(hours?|days?|weeks?)\b`)
+	// reasonableSaid is a sentence that says the law gives no measure, or
+	// who decides.
+	reasonableSaid = regexp.MustCompile(`(?i)\b(does|do|did) not (set|say|give|define|list|spell out)\b|\bno (law|rule|statute) (sets|says|defines|gives|lists)\b|\bno set (number|time|hours)\b|\bnot (defined|spelled out)\b|\ba (judge|court) (decides|would decide|will decide|could still|may decide)\b|\bup to a (judge|court)\b`)
+)
+
 // rightMarker is a statement that gives the renter a right, a limit on the
 // landlord, or a consequence, in the words the guides use.
 var rightMarker = regexp.MustCompile(`(?i)\byou (can|may|could|do not have to|don't have to|have (a|the) right|are entitled|get|keep|owe|lose|still owe)\b|\b(your|the|a) landlord (can|cannot|can't|must|may|has to|is not allowed)\b|\b(a|the) (court|judge) (can|may|must|will)\b|\b(illegal|against the law|not allowed)\b`)
@@ -534,6 +550,57 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 		if restsOnRuling(s) {
 			add(AuditSources, "ruling-unsaid", i+1, false,
 				fmt.Sprintf("statement %d states a rule that rests on a court ruling, with no law or government guide beside it, and does not say so: say a court said it, in a few words (\"A court said\", \"Courts say\"), keep the words no stronger than the ruling, and change nothing else", i+1))
+		}
+	}
+	// "Reasonable" with nothing after it (decided 2026-12-20). A statement
+	// that says reasonable notice or reasonable hours, or that the renter may
+	// not refuse unreasonably or without a good reason, gives the renter a
+	// word and no way to use it. The section says what it means: the law's
+	// own number where there is one, or a plain sentence that the law sets
+	// none and who decides. Once in a section for each kind is enough.
+	if in.Shape != nil && reasonableTopics[in.Shape.Slug] {
+		type at struct {
+			first int
+			said  bool
+		}
+		seen := map[string]*at{}
+		var order []string
+		for i, s := range in.Statements {
+			body := strings.TrimSpace(s.Body)
+			said := reasonableSaid.MatchString(body)
+			for kind, hit := range map[string]bool{
+				"notice": reasonableNotice.MatchString(body),
+				"refuse": reasonableRefuse.MatchString(body),
+			} {
+				if !hit {
+					continue
+				}
+				k := s.Stage + "\x00" + kind
+				a := seen[k]
+				if a == nil {
+					a = &at{first: i + 1}
+					seen[k] = a
+					order = append(order, k)
+				}
+				if said || (kind == "notice" && countOfTime.MatchString(body)) {
+					a.said = true
+				}
+			}
+		}
+		slices.Sort(order)
+		for _, k := range order {
+			a := seen[k]
+			if a.said {
+				continue
+			}
+			what := "says \"reasonable\" notice, time or hours and gives no number"
+			fix := "Where the stored quote gives a number or a presumption, say it. Where the law gives none, add one plain sentence with a words move that has \"explain\": true, such as: \"The law does not set a number of hours. If you and your landlord disagree, a judge decides what was reasonable.\""
+			if strings.HasSuffix(k, "refuse") {
+				what = "says the renter may not refuse unreasonably, or without a good reason, and does not say what that means"
+				fix = "Where the stored quote says what counts, say it. Where the law does not, add one plain sentence with a words move that has \"explain\": true, such as: \"The law does not say what counts as a good reason. If you and your landlord disagree, a judge decides.\""
+			}
+			add(AuditActionable, "reasonable-unexplained", a.first, false,
+				fmt.Sprintf("statement %d %s, and no statement in its section does. %s A number from a guide or legal aid is said as theirs, not as the law's. Change nothing else.", a.first, what, fix))
 		}
 	}
 	// What a page says when no law answers a question directly (decided

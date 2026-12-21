@@ -1384,3 +1384,46 @@ func TestThinLawDoesNotCountAMissingStepBeforeCourt(t *testing.T) {
 		t.Fatal("two questions with no law did not make the page thin")
 	}
 }
+
+// "Reasonable" with nothing after it: the section says the law's number, or
+// that the law gives none and who decides.
+func TestReasonableIsExplained(t *testing.T) {
+	law := []QualityCitation{{SourceKind: "statute", URL: "https://example.gov/s", Locator: "§ 1"}}
+	in := AuditInput{Language: "en", PageKind: "playbook", Shape: &TopicShape{Slug: "landlord-entry"},
+		Statements: []AuditStatement{
+			{Key: "a", Stage: "When your landlord can come in", Body: "Your landlord must give reasonable notice before coming in.", Citations: law},
+			{Key: "b", Stage: "When your landlord can come in", Body: "Your landlord may come in only at reasonable times.", Citations: law},
+			{Key: "c", Stage: "Can you say no", Body: "You may not unreasonably refuse to let your landlord in.", Citations: law},
+			{Key: "d", Stage: "If your landlord comes in without notice", Body: "A court can make you pay your landlord's reasonable attorney's fees.", Citations: law},
+		}}
+	keys := func() string {
+		var ks []string
+		for _, f := range PageAuditChecks(in) {
+			if f.Code == "reasonable-unexplained" {
+				ks = append(ks, f.Key)
+			}
+		}
+		return strings.Join(ks, ",")
+	}
+	if got := keys(); got != "c,a" && got != "a,c" {
+		t.Fatalf("flagged %q; want the first statement of each kind in its section, and not the fees", got)
+	}
+	in.Statements[1].Body += " The law does not set a number of hours. If you disagree, a judge decides what was reasonable."
+	if got := keys(); got != "c" {
+		t.Errorf("flagged %q after the section said it once; want only the refusal", got)
+	}
+	in.Statements[2].Body = "You can say no only if you have a good reason. The law does not say what counts as a good reason."
+	if got := keys(); got != "" {
+		t.Errorf("flagged %q after both were said", got)
+	}
+	in.Statements[1].Body = "Your landlord may come in only at reasonable times."
+	in.Statements[0].Body = "Your landlord must give reasonable notice. Notice given 24 hours before is treated as reasonable."
+	if got := keys(); got != "" {
+		t.Errorf("flagged %q though the law's own number is said", got)
+	}
+	in.Shape.Slug = "security-deposits"
+	in.Statements[0].Body = "Your landlord must give reasonable notice before coming in."
+	if got := keys(); got != "" {
+		t.Errorf("flagged %q on a topic the rule is not on for", got)
+	}
+}
