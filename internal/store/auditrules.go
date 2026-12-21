@@ -597,7 +597,7 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 			fix := "Where the stored quote gives a number or a presumption, say it. Where the law gives none, add one plain sentence with a words move that has \"explain\": true, such as: \"The law does not set a number of hours. If you and your landlord disagree, a judge decides what was reasonable.\""
 			if strings.HasSuffix(k, "refuse") {
 				what = "says the renter may not refuse unreasonably, or without a good reason, and does not say what that means"
-				fix = "Where the stored quote says what counts, say it. Where the law does not, add one plain sentence with a words move that has \"explain\": true, such as: \"The law does not say what counts as a good reason. If you and your landlord disagree, a judge decides.\""
+				fix = "Where the stored quote says what counts, say it. Where the law does not, add one plain sentence with a words move that has \"explain\": true, such as: \"The law does not say what unreasonable means. If you and your landlord disagree, a judge decides.\" Keep the law's own word (\"you may not say no unreasonably\"): \"only if you have a good reason\" is a stricter rule than the law sets, because offering another time can be reasonable"
 			}
 			add(AuditActionable, "reasonable-unexplained", a.first, false,
 				fmt.Sprintf("statement %d %s, and no statement in its section does. %s A number from a guide or legal aid is said as theirs, not as the law's. Change nothing else.", a.first, what, fix))
