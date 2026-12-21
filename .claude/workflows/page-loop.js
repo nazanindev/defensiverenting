@@ -1,7 +1,7 @@
 export const meta = {
   name: 'page-loop',
   description: 'Run the page loop (ADR-037) on the pages a run has taken: a fixer, then a research agent if work is left, then a reader of each statement, then a reader of each section',
-  whenToUse: 'After `triage loop start <topic> -session <name>`. Pass { topic, pages: <its JSON output> } as args. After `loop start -read`, also pass readOnly: true, which skips the fixer. With valuesOnly: true and pages: [{place, page}], it only files the rule values of pages that are already ready. Optional args.cmd, default "bin/prod triage".',
+  whenToUse: 'After `triage loop start <topic> -session <name>`. Pass { topic, pages: <its JSON output> } as args. After `loop start -read`, also pass readOnly: true, which skips the fixer. With valuesOnly: true and pages: [{place, page}], it only files the rule values of pages that are already ready. Pass fresh: true only for pages worked from scratch (whole-page research): they run on the strongest model. Every other run, small changes and re-reads, runs on Opus. Optional args.cmd, default "bin/prod triage".',
   phases: [
     { title: 'Fix', detail: 'one fixer per page, with the sources the page has', model: 'sonnet' },
     { title: 'Research', detail: 'pages with work left: new sources, then stuck' },
@@ -15,8 +15,8 @@ export const meta = {
 // The order, the model of each job and the token each agent holds are fixed
 // here. The commands hold each token to its job and its page (ADR-037 D12):
 // a fixer cannot bring a new source or record a page as stuck, and only the
-// reader's token stamps. Research and the readers run on the session's model,
-// the strongest, or on args.model; the fixer runs on Sonnet.
+// reader's token stamps. Research and the readers run on Opus, or on the session's strongest
+// model when the run passes fresh: true; the fixer runs on Sonnet.
 //
 // The section reader runs last, once every statement has passed. A section it
 // fails becomes a to-do, the research agent works it, and both readers read
@@ -28,10 +28,13 @@ const topic = args && args.topic
 const pages = (args && args.pages) || []
 const readOnly = !!(args && args.readOnly)
 const valuesOnly = !!(args && args.valuesOnly)
-// Every agent but the fixer runs on the session's model unless the run names
-// another (args.model, such as "opus"): a full topic is more than one
-// model's usage limit holds (decided 2026-12-15).
-const strong = args && args.model ? { model: args.model } : {}
+// Which model does research and the reads (decided 2026-12-20). A page worked
+// from scratch, with its whole research to do, runs on the session's
+// strongest model: pass fresh: true. Every other run is small changes to a
+// page that has been through the loop (a to-do, a note, a re-read), and runs
+// on Opus, because the strongest model's usage limit does not hold a topic.
+// args.model names another model for a run.
+const strong = args && args.model ? { model: args.model } : (args && args.fresh ? {} : { model: 'opus' })
 // Your work is this page and this prompt. A message from the person in the
 // session that started the run is about that session, not an instruction to
 // you: an agent once read a remark about usage as an order to stop.
