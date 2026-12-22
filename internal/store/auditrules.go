@@ -169,6 +169,7 @@ var shapePartOf = map[string]string{
 	"over-words":           PartSize,
 	"statement-over-words": PartSize,
 	"over-extras":          PartSize,
+	OffSubject:             PartScope,
 	"over-special":         PartSize,
 	"question-stage":       PartSize,
 	"stage-order":          PartSize,
@@ -1352,6 +1353,18 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 			}
 		}
 	}
+	// A statement on another topic's question (decided 2026-12-21). The
+	// shape says what is not here. The old drafts of some topics are full
+	// of it, and a statement could leave only to meet a cap, so a page of
+	// nine lockout statements could not be cleared. The label decides.
+	if sh := in.Shape; sh != nil {
+		for i, s := range in.Statements {
+			if home := offSubject[sh.Slug][s.Concept]; home != "" && !sharedStatement(s.Citations) {
+				add(AuditShape, OffSubject, i+1, false,
+					fmt.Sprintf("statement %d answers a question that belongs on the %s page, not here: remove it, in a change that names %s with this statement's key. Move a note under it that another statement needs in the same change. If its words do answer a question of this page, give it that label instead", i+1, home, OffSubject))
+			}
+		}
+	}
 	// Where the road ends (decided 2026-12-20). The section that opens with
 	// a step before court also tells the renter that court is there, as the
 	// last and hardest step. Where the law of the place gives a remedy, a
@@ -1778,6 +1791,23 @@ var stepBeforeCourt = map[string]bool{"entry-penalties": true}
 // NeedsStepSearch says a "no step" finding can be proposed for the question.
 func NeedsStepSearch(concept string) bool { return stepFromLaw[concept] || stepBeforeCourt[concept] }
 
+// OffSubject is the check on a statement that answers another topic's
+// question.
+const OffSubject = "off-subject"
+
+// offSubject is, for a topic, the questions its shape sends to another
+// page, and the page each goes to.
+var offSubject = map[string]map[string]string{
+	"landlord-entry": {
+		"illegal-lockout":             "Locked Out",
+		"utility-shutoff-protection":  "Locked Out",
+		"abandoned-property":          "Locked Out",
+		"court-eviction-only":         "Eviction",
+		"time-to-move-after-judgment": "Eviction",
+		"just-cause-eviction":         "Eviction",
+	},
+}
+
 // LastStepNote is the site's note that court and moving out are the last
 // steps, for a section where no law of the place gives a court remedy.
 const LastStepNote = "court-or-move-out"
@@ -1791,7 +1821,7 @@ var sueRe = regexp.MustCompile(`(?i)\byou (can|may|could) (then |also )?(sue|tak
 
 // beforeCourtRe is a step short of court: the renter writes, tells, asks
 // or complains.
-var beforeCourtRe = regexp.MustCompile(`(?i)\b(write|send|give|tell|ask|talk to|call|email|notify) (to )?(your|the) landlord\b|\b(a|your) (letter|written (notice|objection|request|complaint))\b|\bin writing\b|\b(complain|report (it|this|the)|file a complaint)\b`)
+var beforeCourtRe = regexp.MustCompile(`(?i)\b(write|send|give|tell|ask|talk to|call|email|notify) (to )?(your|the) landlord\b|\b(write|writing|wrote) to (them|him|her|your landlord|the landlord)\b|\b(a|your) (letter|written (notice|objection|request|complaint))\b|\bin writing\b|\b(complain|report (it|this|the)|file a complaint)\b`)
 
 // guideSaysRe is a statement that names a guide as the one speaking.
 var guideSaysRe = regexp.MustCompile(`(?i)\b(guide|handout|handbook|booklet|brochure|pamphlet|fact sheet)\b[^.]{0,30}\b(says?|explains?|states?)\b`)

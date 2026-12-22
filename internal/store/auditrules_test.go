@@ -1468,3 +1468,29 @@ func TestLastStepIsSaid(t *testing.T) {
 		t.Errorf("a sourced court statement: still flagged %v", got)
 	}
 }
+
+// A statement on a question the shape sends to another page fails, by its
+// label.
+func TestOffSubjectStatement(t *testing.T) {
+	law := []QualityCitation{{SourceKind: "statute", URL: "https://example.gov/s", Locator: "§ 1"}}
+	in := AuditInput{Language: "en", PageKind: "playbook", Shape: &TopicShape{Slug: "landlord-entry"},
+		Statements: []AuditStatement{
+			{Key: "a", Concept: "entry-notice-period", Body: "Your landlord must give 2 days of notice.", Citations: law},
+			{Key: "b", Concept: "illegal-lockout", Body: "Your landlord cannot lock you out.", Citations: law},
+		}}
+	var keys []string
+	for _, f := range PageAuditChecks(in) {
+		if f.Code == OffSubject {
+			keys = append(keys, f.Key)
+		}
+	}
+	if len(keys) != 1 || keys[0] != "b" {
+		t.Fatalf("flagged %v, want only the lockout statement", keys)
+	}
+	in.Shape.Slug = "locked-out"
+	for _, f := range PageAuditChecks(in) {
+		if f.Code == OffSubject {
+			t.Errorf("flagged on the topic the question belongs to")
+		}
+	}
+}

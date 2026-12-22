@@ -168,8 +168,19 @@ var whoRules = []whoRule{
 			}
 			return nil
 		}},
-	{LoopRule{StageWho, "A statement leaves only to meet a cap", "A removal names a size check, or does a to-do. A statement that fails a check is fixed, never removed to clear it."},
+	{LoopRule{StageWho, "A statement leaves only to meet a cap", "A removal names a size check, or does a to-do. A statement that fails a check is fixed, never removed to clear it. One exception: a statement that answers another topic's question fails off-subject, and removing it is the fix."},
 		func(c Change, _ bool) error {
+			if c.Check == OffSubject {
+				// A statement on another topic's question leaves the page
+				// (decided 2026-12-21). The removal names the statement the
+				// check sits on and takes out no other.
+				for _, m := range c.Moves {
+					if m.Kind == MoveRemove && normKey(m.Key) != c.CheckKey {
+						return errors.New("an off-subject removal takes out the statement the check names, and no other")
+					}
+				}
+				return nil
+			}
 			if removals(c) > 0 && c.Check != CheckTodo && !cutChecks[c.Check] {
 				return fmt.Errorf("a statement is removed only to bring the page under a cap (%s) or to do a to-do; a statement that fails %s is fixed, or the page is recorded as stuck", cutCheckList(), c.Check)
 			}
