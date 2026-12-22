@@ -367,8 +367,9 @@ func (pg *PG) ApplyChange(ctx context.Context, c Change) (ChangeResult, error) {
 			case MoveIntro:
 				// The page's own lines change only to fix a check on them,
 				// or to do a to-do. The lines the topic says on every page
-				// are not the loop's to change.
-				if c.Check != CheckTodo && !strings.HasPrefix(c.Check, "intro-") {
+				// are not the loop's to change. An off-subject removal may
+				// carry one: the intro stops naming what left the page.
+				if c.Check != CheckTodo && c.Check != OffSubject && !strings.HasPrefix(c.Check, "intro-") {
 					return discardf("move %d: an intro move fixes a check on the intro (intro-missing, intro-days, intro-off-page, intro-long) or does a to-do", n+1)
 				}
 				body := strings.TrimSpace(m.Statement.BodyMD)
