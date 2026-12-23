@@ -40,7 +40,8 @@ func helpPage(t *testing.T, pg *store.PG, jID, tID int64) (pageID, lawStmt, orgS
 		Title: "Help", IntroMD: "intro", Status: "published", UpdatedBy: "test",
 		Statements: []store.IngestStatementParams{
 			{BodyMD: "The law says this.", Language: "en", Sources: cite(law.ID)},
-			{BodyMD: "Call the Small Tenant Union " + word + ".", Language: "en", Sources: cite(org.ID)},
+			{BodyMD: "Call the Small Tenant Union " + word + ".", Language: "en", ConceptSlug: "legal-aid", Sources: cite(org.ID)},
+			{BodyMD: "The Small Tenant Union says the law lets you add a lock.", Language: "en", Sources: cite(org.ID)},
 		},
 	}); err != nil {
 		t.Fatal(err)
@@ -74,7 +75,7 @@ func setHiding(t *testing.T, pg *store.PG, on bool) {
 func TestHelpOrgs_heldUntilTheOrgSaysYes(t *testing.T) {
 	pg, jID, tID := revisionFixture(t)
 	ctx := context.Background()
-	_, law, org, host, _ := helpPage(t, pg, jID, tID)
+	page, law, org, host, _ := helpPage(t, pg, jID, tID)
 
 	held := func() string {
 		t.Helper()
@@ -86,6 +87,16 @@ func TestHelpOrgs_heldUntilTheOrgSaysYes(t *testing.T) {
 			t.Fatal("a statute statement was held")
 		}
 		return m[org]
+	}
+
+	// A statement that cites the org's page for a legal point is not a
+	// referral: it shows whatever the org's status.
+	pw, err := pg.AuthorGetPlaybook(ctx, page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m, err := pg.StatementsHeldBy(ctx, []int64{pw.Statements[2].ID}); err != nil || len(m) != 0 {
+		t.Fatalf("a statement that only cites the org was held: %v %v", m, err)
 	}
 
 	// No row yet: an org nobody has looked at is held.

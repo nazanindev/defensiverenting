@@ -51,7 +51,9 @@ The audit's typing is the seed. It is a first pass from names and websites, and 
 
 A statement that cites a contact-first org whose status is not **OK to list** is hidden from every public surface: guides, Local Help pages, concept pages, terms, and search. It is not deleted, and its page does not change. When the org is marked OK to list, the statement shows again with no further step.
 
-The rule is the same on guides and on Local Help pages. A guide statement that cites a legal aid site only for a fact also hides. One rule is easier to trust than a judgement about each sentence's wording.
+**Amended 2026-12-23.** Only a referral hides: a statement that carries a question of the Local Help topic (free legal help, help lines), or that sits on a Local Help page. A guide statement that cites an org's published article as the source of a legal point shows. Citing a public article sends no renter to the org, and on pages where no statute answers, those statements are the answer: ten live landlord entry pages had lost statements under the first rule. The test reads the statement's question and page, not its wording, so it is still one rule with no judgement of sentences (migration 000153).
+
+As first decided: the rule was the same on guides and on Local Help pages, and a guide statement that cited a legal aid site only for a fact also hid.
 
 A page with no visible statements left is not shown, and the "Need help now?" bar does not link to it.
 

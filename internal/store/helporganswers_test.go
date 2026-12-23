@@ -64,7 +64,9 @@ func TestHelpOrgs_answersAndContacts(t *testing.T) {
 	if len(o.Channels) != 2 || !o.Channels[0].Preferred || len(o.Preferred()) != 1 {
 		t.Fatalf("channels = %+v", o.Channels)
 	}
-	if len(o.Statements) != 1 || !strings.Contains(o.Statements[0].Body, word) {
+	// The org's row lists every statement that cites it: the referral and
+	// the one that cites its page for a legal point.
+	if len(o.Statements) != 2 || !strings.Contains(o.Statements[0].Body, word) {
 		t.Fatalf("statements = %+v", o.Statements)
 	}
 	if o.LastContact() == nil || len(o.Contacts) != 2 {
