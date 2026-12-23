@@ -435,7 +435,8 @@ func (pg *PG) TopicBoard(ctx context.Context) ([]TopicCount, error) {
 // ResetLoopDraft throws away a draft revision the loop made, so the next run
 // starts again from the live page. It is for a run whose rules changed
 // under it. It is refused unless the draft stands beside a live page, only
-// the loop has written to it, and no run holds it.
+// the loop has written to it, and no run holds it. A draft the loop recorded
+// no step on goes only when it is the same as the live page.
 func (pg *PG) ResetLoopDraft(ctx context.Context, id int64) error {
 	var status, by string
 	var live, claimed bool
@@ -468,9 +469,49 @@ func (pg *PG) ResetLoopDraft(ctx context.Context, id int64) error {
 		return err
 	}
 	if stamped == 0 {
-		return fmt.Errorf("the loop has no record of work on page %d; it is not reset", id)
+		// A run that opened the draft and kept no change leaves a plain copy
+		// of the live page. That copy holds nothing, so it may go too.
+		same, err := pg.draftSameAsLive(ctx, id)
+		if err != nil {
+			return err
+		}
+		if !same {
+			return fmt.Errorf("the loop has no record of work on page %d and it differs from the live page; it is not reset", id)
+		}
 	}
 	return pg.AuthorDeletePlaybook(ctx, id)
+}
+
+// draftSameAsLive reports whether a draft's statements match the live page
+// of its slot in every respect the before and after compares.
+func (pg *PG) draftSameAsLive(ctx context.Context, id int64) (bool, error) {
+	var liveID int64
+	err := pg.pool.QueryRow(ctx, `
+		SELECT o.id FROM playbooks pb
+		JOIN playbooks o ON o.topic_id = pb.topic_id AND o.jurisdiction_id = pb.jurisdiction_id
+		                AND o.language = pb.language AND o.status = 'published'
+		WHERE pb.id = $1`, id).Scan(&liveID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	by, err := loadDiffStatements(ctx, pg.pool, []int64{id, liveID})
+	if err != nil {
+		return false, err
+	}
+	draft, live := by[id], by[liveID]
+	if len(draft) != len(live) {
+		return false, nil
+	}
+	rows, _ := diffStatements(draft, live)
+	for _, r := range rows {
+		if r.Kind != DiffSame {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 // ── the before and after ────────────────────────────────────────────────
