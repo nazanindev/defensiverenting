@@ -1494,3 +1494,32 @@ func TestOffSubjectStatement(t *testing.T) {
 		}
 	}
 }
+
+// The first statement on a question the topic keeps outside its caps is
+// not counted, and a second one is.
+func TestOutsideCapStatement(t *testing.T) {
+	law := []QualityCitation{{SourceKind: "statute", URL: "https://example.gov/s", Locator: "§ 1"}}
+	sh := &TopicShape{Slug: "landlord-entry", Questions: []ShapeQuestion{{Slug: "entry-notice-period"}}}
+	sh.Size.MaxStatements = 2
+	in := AuditInput{Language: "en", PageKind: "playbook", Shape: sh,
+		Statements: []AuditStatement{
+			{Key: "a", Concept: "entry-notice-period", Body: "Your landlord must give 2 days of notice.", Citations: law},
+			{Key: "b", Concept: "entry-notice-period", Body: "The notice must be in writing.", Citations: law},
+			{Key: "c", Concept: "entry-police", Body: "A landlord who comes in unlawfully can be charged with a crime.", Citations: law},
+		}}
+	over := func() bool {
+		for _, f := range PageAuditChecks(in) {
+			if f.Code == "over-statements" {
+				return true
+			}
+		}
+		return false
+	}
+	if over() {
+		t.Fatalf("the statement outside the caps was counted")
+	}
+	in.Statements = append(in.Statements, AuditStatement{Key: "d", Concept: "entry-police", Body: "A court said the same.", Citations: law})
+	if !over() {
+		t.Fatalf("a second statement on the question was not counted")
+	}
+}
