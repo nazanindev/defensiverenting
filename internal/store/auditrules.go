@@ -53,6 +53,9 @@ type AuditStatement struct {
 	Stage     string
 	Concept   string // the concept slug the statement is tagged with, "" for none
 	Citations []QualityCitation
+	// HeldBy is the host of an org the statement cites that has not agreed
+	// to be listed, while the live site hides such statements (ADR-029).
+	HeldBy string
 }
 
 // A place with little law on a topic gets a short page (decided
@@ -1146,6 +1149,13 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 				n = min(n, in.Shape.Size.MaxStatementWords)
 			}
 			words += n
+		}
+		if s.HeldBy != "" {
+			// The page can pass every check and still lose this statement
+			// on the live site. A person asks the org, or the statement
+			// rests on another source.
+			add(AuditSources, "org-hides-statement", n, true,
+				fmt.Sprintf("statement %d cites %s, an org that has not agreed to be listed: the live site hides this statement and the notes under it", n, s.HeldBy))
 		}
 		if voice.BareDeadline(body) {
 			add(AuditActionable, "deadline-shape", n, false,

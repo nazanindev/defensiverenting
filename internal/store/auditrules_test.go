@@ -1533,3 +1533,21 @@ func TestSectionNotes(t *testing.T) {
 		t.Fatalf("misplaced = %v, want only the police note", m)
 	}
 }
+
+// A statement the live site hides shows as a hint on its page.
+func TestOrgHidesStatement(t *testing.T) {
+	in := AuditInput{Language: "en", PageKind: "playbook",
+		Statements: []AuditStatement{
+			{Key: "a", Body: "Your landlord must give 2 days of notice."},
+			{Key: "b", Body: "A legal aid group says you may add a lock.", HeldBy: "legalaid.example"},
+		}}
+	var got []AuditFinding
+	for _, f := range PageAuditChecks(in) {
+		if f.Code == "org-hides-statement" {
+			got = append(got, f)
+		}
+	}
+	if len(got) != 1 || got[0].Stmt != 2 || !got[0].Hint {
+		t.Fatalf("got %+v, want one hint on statement 2", got)
+	}
+}

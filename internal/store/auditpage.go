@@ -38,7 +38,8 @@ func fillAuditInputs(ctx context.Context, q rowQuerier, inputs map[int64]*AuditI
 		       COALESCE(src.kind, ''), COALESCE(src.url, ''), COALESCE(c.locator, ''),
 		       COALESCE(c.quote, ''),
 		       COALESCE(c.checked_at IS NOT NULL OR c.manually_verified, false),
-		       COALESCE(c.checked_via, '')
+		       COALESCE(c.checked_via, ''),
+		       CASE WHEN (SELECT hiding FROM help_hiding) THEN COALESCE(statement_held_by(s.id), '') ELSE '' END
 		FROM playbook_statements ps
 		JOIN statements s ON s.id = ps.statement_id
 		LEFT JOIN concepts co ON co.id = s.concept_id
@@ -55,7 +56,7 @@ func fillAuditInputs(ctx context.Context, q rowQuerier, inputs map[int64]*AuditI
 		var pos int
 		var st AuditStatement
 		var c QualityCitation
-		if err := srows.Scan(&pid, &pos, &st.Key, &st.Body, &st.Stage, &st.Concept, &c.SourceKind, &c.URL, &c.Locator, &c.Quote, &c.Checked, &c.CheckedVia); err != nil {
+		if err := srows.Scan(&pid, &pos, &st.Key, &st.Body, &st.Stage, &st.Concept, &c.SourceKind, &c.URL, &c.Locator, &c.Quote, &c.Checked, &c.CheckedVia, &st.HeldBy); err != nil {
 			srows.Close()
 			return err
 		}
