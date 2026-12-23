@@ -1512,3 +1512,28 @@ func TestOrgHidesStatement(t *testing.T) {
 		t.Fatalf("got %+v, want one hint on statement 2", got)
 	}
 }
+
+// A no-law search may go first when the only law an answer cites is a court
+// ruling that an open to-do takes off. A statute, or a ruling no to-do
+// names, keeps the question closed to it.
+func TestWeakButForRuling(t *testing.T) {
+	guide := QualityCitation{SourceKind: "gov_guidance", URL: "https://ag.example.gov/guide.pdf", Quote: "a landlord may enter to make repairs", Checked: true}
+	ruling := QualityCitation{SourceKind: "court_ruling", URL: "https://courts.example.gov/a.pdf", Quote: "the lease allowed access", Checked: true}
+	statute := QualityCitation{SourceKind: "statute", URL: "https://law.example.gov/1", Locator: "§ 1", Quote: "the landlord may enter", Checked: true}
+	page := func(cites ...QualityCitation) AuditInput {
+		return AuditInput{Statements: []AuditStatement{{Key: "a", Concept: "entry-allowed-reasons", Body: "A guide says your landlord may come in for repairs.", Citations: cites}}}
+	}
+	todo := map[string]bool{"a": true}
+	if !page(guide, ruling).weakButForRuling("entry-allowed-reasons", todo) {
+		t.Error("a guide plus a ruling a to-do takes off: want true")
+	}
+	if page(guide, ruling).weakButForRuling("entry-allowed-reasons", nil) {
+		t.Error("a ruling no to-do names: want false")
+	}
+	if page(guide, ruling, statute).weakButForRuling("entry-allowed-reasons", todo) {
+		t.Error("a statute on the question: want false")
+	}
+	if page(guide).weakButForRuling("entry-allowed-reasons", todo) {
+		t.Error("no ruling at all is the guide-alone case, not this one: want false")
+	}
+}

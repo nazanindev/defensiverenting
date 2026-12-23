@@ -268,3 +268,29 @@ func TestDecodeHTMLWindows1252(t *testing.T) {
 		t.Errorf("valid UTF-8 changed: %q", got)
 	}
 }
+
+// A quote that runs across a PDF page break has the page's running footer
+// in the middle of it. The matcher skips a footer that repeats down the
+// document, and nothing else.
+func TestQuoteAppearsIn_skipsARepeatingPageFooter(t *testing.T) {
+	doc := "A. First section text.\n" +
+		"Oklahoma Statutes - Title 41. Landlord and Tenant        Page 21\n\f" +
+		"B. Second section text.\n" +
+		"Oklahoma Statutes - Title 41. Landlord and Tenant        Page 22\n\f" +
+		"D. Unless the tenant has abandoned or surrendered the premises, a landlord has no\n" +
+		"Oklahoma Statutes - Title 41. Landlord and Tenant        Page 23\n\f" +
+		"other right of access during a tenancy except as is provided in this act.\n"
+	quote := "a landlord has no other right of access during a tenancy except as is provided in this act."
+	if !QuoteAppearsIn(doc, quote) {
+		t.Error("a quote across a page break with a repeating footer should match")
+	}
+	// Words that are not in the document still do not match.
+	if QuoteAppearsIn(doc, "a landlord has every other right of access during a tenancy") {
+		t.Error("a quote with other words must not match")
+	}
+	// A line that ends in a page number once is part of the text, not a footer.
+	once := "The rule is on\nsee the summary on Page 3\nand it applies to all renters."
+	if QuoteAppearsIn(once, "The rule is on and it applies to all renters.") {
+		t.Error("a single line ending in a page number is not page furniture and must not be skipped")
+	}
+}

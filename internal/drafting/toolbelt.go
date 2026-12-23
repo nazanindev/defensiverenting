@@ -378,10 +378,61 @@ func (htmlStripper) extract(body string) string {
 // apostrophe, a straight one, or none at all read as the same word, and so
 // do the dash variants. Two of the drift items the checker filed in
 // September were "tenants" against "tenant’s", which is not the law changing.
+//
+// A quote may also run across a page break of a PDF. The extractor then puts
+// the page's running header or footer ("Oklahoma Statutes - Title 41.
+// Landlord and Tenant   Page 23") between two lines of the same sentence.
+// When the plain match fails, the text is matched again with those lines
+// taken out (see dropPageFurniture). Only a line that repeats down the
+// document with a page number is taken out, so the words of the law and
+// their order are still what is matched.
 func QuoteAppearsIn(text, quote string) bool {
 	text, quote = FoldTypography(text), FoldTypography(quote)
-	return strings.Contains(normalizeForMatch(text), normalizeForMatch(quote)) ||
-		strings.Contains(stripAllWS(text), stripAllWS(quote))
+	if strings.Contains(normalizeForMatch(text), normalizeForMatch(quote)) ||
+		strings.Contains(stripAllWS(text), stripAllWS(quote)) {
+		return true
+	}
+	bare := dropPageFurniture(text)
+	if bare == text {
+		return false
+	}
+	return strings.Contains(normalizeForMatch(bare), normalizeForMatch(quote)) ||
+		strings.Contains(stripAllWS(bare), stripAllWS(quote))
+}
+
+// rePageLine is a line that ends in a page number: "Title 41   Page 23",
+// "Page 4 of 60".
+var rePageLine = regexp.MustCompile(`^(.*?)\s*\bPage\s+\d+(\s+of\s+\d+)?\s*$`)
+
+// dropPageFurniture removes the running header or footer of a paginated
+// document: a line that ends in a page number and whose other words appear
+// on at least three such lines. A single line that happens to end in
+// "Page 3" stays, since nothing repeats it. Form feeds go too.
+func dropPageFurniture(text string) string {
+	lines := strings.Split(strings.ReplaceAll(text, "\f", "\n"), "\n")
+	seen := map[string]int{}
+	label := make([]string, len(lines))
+	for i, ln := range lines {
+		m := rePageLine.FindStringSubmatch(strings.TrimSpace(ln))
+		if m == nil {
+			continue
+		}
+		label[i] = "p|" + normalizeForMatch(m[1])
+		seen[label[i]]++
+	}
+	out := lines[:0:0]
+	dropped := false
+	for i, ln := range lines {
+		if label[i] != "" && seen[label[i]] >= 3 {
+			dropped = true
+			continue
+		}
+		out = append(out, ln)
+	}
+	if !dropped {
+		return text
+	}
+	return strings.Join(out, "\n")
 }
 
 // FoldTypography removes the punctuation that extractors and editors change

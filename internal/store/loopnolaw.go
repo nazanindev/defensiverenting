@@ -103,7 +103,28 @@ func (pg *PG) ProposeNoLaw(ctx context.Context, playbookID int64, token, concept
 			return err
 		}
 	}
-	if !open && !weak && !missed && !pa.Input.Silent(concept) {
+	// Or the only law the answer cites is a court ruling, and an open to-do
+	// on that statement is there to take the ruling off (decided
+	// 2026-12-23). Taking it off first would leave the statement on a guide
+	// alone, which fails until this finding is on record, so the search
+	// goes first.
+	leaving := false
+	if !open && !weak && !missed && pa.Input.isCore(concept) && pa.Input.Guide[concept] == "" {
+		flags, err := pg.OpenPageFlags(ctx, playbookID)
+		if err != nil {
+			return err
+		}
+		todo := map[string]bool{}
+		for _, f := range flags {
+			if f.Kind == PageFlagTodo {
+				for _, k := range f.Keys {
+					todo[k] = true
+				}
+			}
+		}
+		leaving = pa.Input.weakButForRuling(concept, todo)
+	}
+	if !open && !weak && !missed && !leaving && !pa.Input.Silent(concept) {
 		return fmt.Errorf("%q is not a question this page still has to answer, and its answer does not rest on a guide or legal aid alone", concept)
 	}
 	_, err = pg.pool.Exec(ctx, `

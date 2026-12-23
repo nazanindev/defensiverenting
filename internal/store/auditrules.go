@@ -303,6 +303,33 @@ func (in AuditInput) WeakOnly(concept string) bool {
 	return n > 0
 }
 
+// weakButForRuling reports that a question is answered from a guide or a
+// legal aid page, apart from court rulings on statements that carry an open
+// to-do. todo holds the keys of those statements. A statute or regulation
+// anywhere on the question, or a ruling on a statement with no to-do, makes
+// it false.
+func (in AuditInput) weakButForRuling(concept string, todo map[string]bool) bool {
+	n, rulings := 0, 0
+	for _, s := range in.Statements {
+		if s.Concept != concept {
+			continue
+		}
+		n++
+		best := noTier
+		for _, c := range s.Citations {
+			if c.SourceKind == "court_ruling" && todo[s.Key] {
+				rulings++
+				continue
+			}
+			best = min(best, SourceTier(c.SourceKind))
+		}
+		if best != sourceTiers["gov_guidance"] && best != sourceTiers["nonprofit"] {
+			return false
+		}
+	}
+	return n > 0 && rulings > 0
+}
+
 // reasonableTopics is the topics whose pages must say what "reasonable"
 // means for the renter. Add a topic once its pages have been read for it.
 var reasonableTopics = map[string]bool{"landlord-entry": true}
