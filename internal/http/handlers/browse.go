@@ -533,9 +533,12 @@ func servePlaybook(w http.ResponseWriter, r *http.Request, db browseStore, logge
 	}
 	if len(hidden) > 0 {
 		kept := pb.Statements[:0:0]
+		gone := map[string]bool{}
 		for _, s := range pb.Statements {
 			if _, held := hidden[s.ID]; !held {
 				kept = append(kept, s)
+			} else if s.Key != "" {
+				gone[s.Key] = true
 			}
 		}
 		if len(kept) == 0 {
@@ -543,6 +546,16 @@ func servePlaybook(w http.ResponseWriter, r *http.Request, db browseStore, logge
 			return
 		}
 		pb.Statements = kept
+		// The notes and tips under a hidden statement leave with it. At the
+		// top of the page they would speak of a statement the reader cannot
+		// see ("this is what a legal aid group says").
+		advice := pb.Advice[:0:0]
+		for _, a := range pb.Advice {
+			if !gone[a.StatementKey] {
+				advice = append(advice, a)
+			}
+		}
+		pb.Advice = advice
 	}
 
 	// A national page links each tagged statement to a topic hub, where every

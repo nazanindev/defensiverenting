@@ -23,10 +23,18 @@ func TestPlaybookHandler_leavesOutHiddenStatements(t *testing.T) {
 		}},
 	})
 	stub.hidden = map[int64]string{2: "smalltenants.example"}
+	stub.playbook.Statements[len(stub.playbook.Statements)-1].Key = "held"
+	stub.playbook.Advice = append(stub.playbook.Advice, store.Advice{
+		Slug: "under-held", Kind: "page_note", SiteVoice: true, StatementKey: "held",
+		BodyMD: "This note sits under the hidden statement.",
+	})
 
 	body := getPlaybookBody(t, stub, "/j/massachusetts/boston/resource-directory")
 	if strings.Contains(body, "Small Tenant Union") {
 		t.Error("a hidden org's statement reached the live page")
+	}
+	if strings.Contains(body, "This note sits under the hidden statement.") {
+		t.Error("the note under a hidden statement reached the live page")
 	}
 	if !strings.Contains(body, "A claim.") {
 		t.Error("the page lost a statement nothing holds back")
