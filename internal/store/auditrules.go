@@ -70,31 +70,6 @@ var shortPages = map[string]shortPage{
 	"landlord-entry": {Concept: "entry-notice-period", MaxStatements: 8},
 }
 
-// outsideCaps names, by topic, the questions whose first statement is not
-// counted in any cap of the page (decided 2026-12-23). Every page of the
-// topic is asked to answer one, so no page cuts a true statement to make
-// room for it.
-var outsideCaps = map[string]map[string]bool{
-	"landlord-entry": {"entry-police": true},
-}
-
-// outsideCap gives the positions of the statements no cap counts: the
-// first statement on each question the topic keeps outside its caps.
-func (in AuditInput) outsideCap() map[int]bool {
-	out := map[int]bool{}
-	if in.Shape == nil {
-		return out
-	}
-	seen := map[string]bool{}
-	for i, s := range in.Statements {
-		if outsideCaps[in.Shape.Slug][s.Concept] && !seen[s.Concept] {
-			seen[s.Concept] = true
-			out[i] = true
-		}
-	}
-	return out
-}
-
 // Short says the page is a short one: its topic names a deciding question,
 // the page answers it, and no statute, regulation or ordinance backs that
 // answer. It returns the cap too.
@@ -123,6 +98,39 @@ func (in AuditInput) Short() (int, bool) {
 // firstSectionTips are the tips that sit under a statement of the page's
 // first section, on every page that carries them.
 var firstSectionTips = map[string]bool{"lease-entry-rules": true}
+
+// sectionNote places a note of the site in the section of one question.
+// The check asks for it under the first statement of that section, or the
+// last one, and accepts it under any statement there.
+type sectionNote struct {
+	concept string
+	last    bool
+}
+
+// sectionNotes are the notes every page of a topic carries in one section
+// (decided 2026-12-23). A renter whose landlord scares them reads the
+// safety note first. The note on the police comes after the steps.
+var sectionNotes = map[string]sectionNote{
+	"landlord-scares-you": {concept: "entry-penalties"},
+	"police-may-not-act":  {concept: "entry-penalties", last: true},
+}
+
+// section gives the positions of the statements in the note's section.
+func (sn sectionNote) section(in AuditInput) []int {
+	stage := ""
+	for _, q := range in.Shape.Questions {
+		if q.Slug == sn.concept {
+			stage = q.Stage
+		}
+	}
+	var at []int
+	for i, s := range in.Statements {
+		if stage != "" && s.Stage == stage {
+			at = append(at, i)
+		}
+	}
+	return at
+}
 
 // AuditNote is a page note or tip on the page.
 type AuditNote struct {
@@ -1039,6 +1047,37 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 		}
 		for _, a := range in.Shape.Advice {
 			switch {
+			case a.Use == "every_page" && sectionNotes[a.Slug].concept != "":
+				sn := sectionNotes[a.Slug]
+				sec := sn.section(in)
+				if len(sec) == 0 {
+					// No statement in the section yet: the note has no place.
+					continue
+				}
+				home := sec[0]
+				if sn.last {
+					home = sec[len(sec)-1]
+				}
+				if !onPage[a.Slug] {
+					add(AuditWarnings, "tip-missing", home+1, false,
+						fmt.Sprintf("every page of this topic carries the note %q and this page does not: attach it under statement %d", a.Slug, home+1))
+					continue
+				}
+				for _, n := range in.Notes {
+					if n.Slug != a.Slug {
+						continue
+					}
+					at := -1
+					for _, i := range sec {
+						if in.Statements[i].Key == n.StatementKey {
+							at = i
+						}
+					}
+					if at < 0 {
+						add(AuditWarnings, "note-misplaced", 0, false,
+							fmt.Sprintf("the note %q goes in the section %q: move it under statement %d, with an untip and a tip move in one change", a.Slug, in.Statements[home].Stage, home+1))
+					}
+				}
 			case a.Use == "every_page" && !onPage[a.Slug]:
 				// A tip sits under a statement that names its step. On a
 				// page where no statement does (Wyoming's entry page, where
@@ -1095,11 +1134,10 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 		placeRe = regexp.MustCompile(`\bIn ` + p + `,|\bUnder ` + p + ` law\b|\b` + p + ` law (says|gives|lets|requires|does)\b`)
 	}
 	words := 0
-	outside := in.outsideCap()
 	for i, s := range in.Statements {
 		n := i + 1
 		body := strings.TrimSpace(s.Body)
-		if !sharedStatement(s.Citations) && !outside[i] {
+		if !sharedStatement(s.Citations) {
 			n := len(strings.Fields(body))
 			// A special protections statement may run long (MaxSpecialWords).
 			// The extra words are not counted against the page, so the
@@ -1181,8 +1219,8 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 		// The statements every page shares in the same words are not
 		// counted in any cap: no page can cut them.
 		counted := 0
-		for i, s := range in.Statements {
-			if !sharedStatement(s.Citations) && !outside[i] {
+		for _, s := range in.Statements {
+			if !sharedStatement(s.Citations) {
 				counted++
 			}
 		}
@@ -1224,7 +1262,7 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 					fmt.Sprintf("statement %d runs %d words; the topic allows %d", i+1, n, maxWords))
 			}
 			stage, isMust := must[s.Concept]
-			if sharedStatement(s.Citations) || outside[i] {
+			if sharedStatement(s.Citations) {
 				continue
 			}
 			if !isMust {

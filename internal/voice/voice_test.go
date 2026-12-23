@@ -819,3 +819,19 @@ func TestNeedsWarningForABuildingOffice(t *testing.T) {
 		t.Errorf("NeedsWarning = %q, want condemn", got)
 	}
 }
+
+// The two notes of the landlord entry topic pass the police rule (words
+// approved 2026-12-23): each leaves the call to the renter and names a
+// route without police.
+func TestLint_policeNotesPass(t *testing.T) {
+	for _, body := range []string{
+		"If your landlord scares or threatens you, your safety comes first. You can leave, ask someone to stay with you, or call 911. You decide which.",
+		"In some places a landlord who comes in without permission is breaking a criminal law. In other places they are not. So if you call the police, they may not be able to do anything about it. The steps on this page are a better place to start.",
+	} {
+		for _, v := range LintAll("en", map[string]string{"body_md": body}) {
+			if strings.Contains(v, "police") {
+				t.Errorf("%q: %s", body, v)
+			}
+		}
+	}
+}
