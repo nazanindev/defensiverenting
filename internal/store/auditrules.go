@@ -102,39 +102,6 @@ func (in AuditInput) Short() (int, bool) {
 // first section, on every page that carries them.
 var firstSectionTips = map[string]bool{"lease-entry-rules": true}
 
-// sectionNote places a note of the site in the section of one question.
-// The check asks for it under the first statement of that section, or the
-// last one, and accepts it under any statement there.
-type sectionNote struct {
-	concept string
-	last    bool
-}
-
-// sectionNotes are the notes every page of a topic carries in one section
-// (decided 2026-12-23). A renter whose landlord scares them reads the
-// safety note first. The note on the police comes after the steps.
-var sectionNotes = map[string]sectionNote{
-	"landlord-scares-you": {concept: "entry-penalties"},
-	"police-may-not-act":  {concept: "entry-penalties", last: true},
-}
-
-// section gives the positions of the statements in the note's section.
-func (sn sectionNote) section(in AuditInput) []int {
-	stage := ""
-	for _, q := range in.Shape.Questions {
-		if q.Slug == sn.concept {
-			stage = q.Stage
-		}
-	}
-	var at []int
-	for i, s := range in.Statements {
-		if stage != "" && s.Stage == stage {
-			at = append(at, i)
-		}
-	}
-	return at
-}
-
 // AuditNote is a page note or tip on the page.
 type AuditNote struct {
 	Slug         string
@@ -1050,37 +1017,6 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 		}
 		for _, a := range in.Shape.Advice {
 			switch {
-			case a.Use == "every_page" && sectionNotes[a.Slug].concept != "":
-				sn := sectionNotes[a.Slug]
-				sec := sn.section(in)
-				if len(sec) == 0 {
-					// No statement in the section yet: the note has no place.
-					continue
-				}
-				home := sec[0]
-				if sn.last {
-					home = sec[len(sec)-1]
-				}
-				if !onPage[a.Slug] {
-					add(AuditWarnings, "tip-missing", home+1, false,
-						fmt.Sprintf("every page of this topic carries the note %q and this page does not: attach it under statement %d", a.Slug, home+1))
-					continue
-				}
-				for _, n := range in.Notes {
-					if n.Slug != a.Slug {
-						continue
-					}
-					at := -1
-					for _, i := range sec {
-						if in.Statements[i].Key == n.StatementKey {
-							at = i
-						}
-					}
-					if at < 0 {
-						add(AuditWarnings, "note-misplaced", 0, false,
-							fmt.Sprintf("the note %q goes in the section %q: move it under statement %d, with an untip and a tip move in one change", a.Slug, in.Statements[home].Stage, home+1))
-					}
-				}
 			case a.Use == "every_page" && !onPage[a.Slug]:
 				// A tip sits under a statement that names its step. On a
 				// page where no statement does (Wyoming's entry page, where

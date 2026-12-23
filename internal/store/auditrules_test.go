@@ -1495,45 +1495,6 @@ func TestOffSubjectStatement(t *testing.T) {
 	}
 }
 
-// The safety note and the note on the police sit in the section on a
-// landlord who comes in without notice, on every page.
-func TestSectionNotes(t *testing.T) {
-	law := []QualityCitation{{SourceKind: "statute", URL: "https://example.gov/s", Locator: "§ 1"}}
-	const wrong = "If your landlord comes in without notice"
-	sh := &TopicShape{Slug: "landlord-entry",
-		Questions: []ShapeQuestion{{Slug: "entry-notice-period", Stage: "When your landlord can come in"}, {Slug: "entry-penalties", Stage: wrong}},
-		Advice: []ShapeAdvice{
-			{Slug: "landlord-scares-you", Kind: "page_note", Use: "every_page"},
-			{Slug: "police-may-not-act", Kind: "page_note", Use: "every_page"},
-		}}
-	in := AuditInput{Language: "en", PageKind: "playbook", Shape: sh,
-		Statements: []AuditStatement{
-			{Key: "a", Concept: "entry-notice-period", Stage: "When your landlord can come in", Body: "Your landlord must give 2 days of notice.", Citations: law},
-			{Key: "b", Concept: "entry-penalties", Stage: wrong, Body: "Write to your landlord and ask them to follow the entry rules.", Citations: law},
-			{Key: "c", Concept: "entry-penalties", Stage: wrong, Body: "A court can order your landlord to stop.", Citations: law},
-		}}
-	find := func(code string) map[int]string {
-		out := map[int]string{}
-		for _, f := range PageAuditChecks(in) {
-			if f.Code == code && (strings.Contains(f.Detail, "landlord-scares-you") || strings.Contains(f.Detail, "police-may-not-act")) {
-				out[f.Stmt] = f.Detail
-			}
-		}
-		return out
-	}
-	missing := find("tip-missing")
-	if !strings.Contains(missing[2], "landlord-scares-you") || !strings.Contains(missing[3], "police-may-not-act") {
-		t.Fatalf("missing notes asked for at %v, want the safety note under 2 and the police note under 3", missing)
-	}
-	in.Notes = []AuditNote{{Slug: "landlord-scares-you", StatementKey: "b"}, {Slug: "police-may-not-act", StatementKey: "a"}}
-	if m := find("tip-missing"); len(m) != 0 {
-		t.Fatalf("notes on the page still asked for: %v", m)
-	}
-	if m := find("note-misplaced"); len(m) != 1 || !strings.Contains(m[0], "police-may-not-act") {
-		t.Fatalf("misplaced = %v, want only the police note", m)
-	}
-}
-
 // A statement the live site hides shows as a hint on its page.
 func TestOrgHidesStatement(t *testing.T) {
 	in := AuditInput{Language: "en", PageKind: "playbook",
