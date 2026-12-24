@@ -1249,7 +1249,7 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 				} else {
 					extras++
 				}
-			} else if s.Stage != "" && s.Stage != stage && !inStage[s.Concept] {
+			} else if s.Stage != "" && s.Stage != stage && !inStage[s.Concept] && (s.Concept != DeductConcept || s.Stage != DeductStage) {
 				add(AuditShape, "question-stage", i+1, false,
 					fmt.Sprintf("statement %d answers a %q question and sits under %q", i+1, stage, s.Stage))
 			}
@@ -1408,6 +1408,61 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 			}
 			add(AuditActionable, "ask-in-writing", head+1, false,
 				fmt.Sprintf("the section %q opens with statement %d, which does not tell the renter to ask in writing. If a statement in the section already says so from its source, move it to the head of the section with an order move. If the quote of statement %d says the request is written, say so with a words move. If no source on the page says it, open the section with a statement of the site's own, in an add move that names ask-in-writing: concept %q, stage %q, one citation {\"kind\": \"editorial\"} with no quote, placed before statement %d. It tells the renter to ask in writing and says nothing about what the law requires. Write it in your own short plain words. An example: %q", q.Stage, head+1, head+1, q.Slug, q.Stage, head+1, AskInWritingExample))
+		}
+	}
+	// Repairs has a last section for paying for a repair and taking it off
+	// the rent (decided 2026-12-24). It shows only where the law lets the
+	// renter do it: a statement that says no law was found stays with the
+	// other options. The first statement of the section carries the
+	// section's own warning, whatever its words say, and the warning sits
+	// nowhere else.
+	if slices.Contains(in.Stages, DeductStage) {
+		noLaw, warnAt := map[string]bool{}, map[string]bool{}
+		for _, n := range in.Notes {
+			if strings.HasPrefix(n.Slug, "no-law-") {
+				noLaw[n.StatementKey] = true
+			}
+			if n.Slug == DeductWarning {
+				warnAt[n.StatementKey] = true
+			}
+		}
+		other := ""
+		if sh := in.Shape; sh != nil {
+			for _, q := range sh.Questions {
+				if q.Slug == DeductConcept {
+					other = q.Stage
+				}
+			}
+		}
+		head := -1
+		for i, s := range in.Statements {
+			none := noLaw[s.Key] || noLawStatement(s)
+			switch {
+			case s.Stage == DeductStage && s.Concept != DeductConcept:
+				add(AuditShape, "question-stage", i+1, false,
+					fmt.Sprintf("statement %d sits under %q and does not answer whether the renter can pay for a repair and take it off the rent: move it to the section whose question it answers with a label move that sets its stage, and an order move in the same change", i+1, DeductStage))
+			case s.Stage == DeductStage && none:
+				add(AuditShape, "question-stage", i+1, false,
+					fmt.Sprintf("statement %d says no law was found on paying for a repair, and it sits under %q: that section is only for a place whose law allows it. Move it under %q with a label move that sets its stage, and an order move in the same change", i+1, DeductStage, other))
+			case s.Stage != DeductStage && s.Stage != "" && s.Concept == DeductConcept && !none && !sharedStatement(s.Citations) && bestTier(s) <= sourceTiers["court_ruling"]:
+				add(AuditShape, "question-stage", i+1, false,
+					fmt.Sprintf("statement %d gives the law on paying for a repair and taking it off the rent, and it sits under %q: it goes under %q, the last section of the page. Use a label move that sets its stage and an order move that puts it after every other section, in one change", i+1, s.Stage, DeductStage))
+			}
+			if s.Stage == DeductStage && head < 0 {
+				head = i
+			}
+		}
+		if head >= 0 && !warnAt[in.Statements[head].Key] {
+			add(AuditWarnings, "tip-missing", head+1, false,
+				fmt.Sprintf("statement %d opens the section %q and does not carry %q: attach it under statement %d", head+1, DeductStage, DeductWarning, head+1))
+		}
+		for key := range warnAt {
+			if head >= 0 && key == in.Statements[head].Key {
+				continue
+			}
+			at := slices.IndexFunc(in.Statements, func(s AuditStatement) bool { return s.Key == key })
+			add(AuditWarnings, "note-misplaced", at+1, false,
+				fmt.Sprintf("the note %q goes only under the first statement of the section %q: remove it from where it sits", DeductWarning, DeductStage))
 		}
 	}
 	// A statement on another topic's question (decided 2026-12-21). The
@@ -1620,6 +1675,14 @@ func restsOnRuling(s AuditStatement) bool {
 	}
 	return rulings > 0
 }
+
+// The Repairs section on paying for a repair and taking it off the rent:
+// its question, its heading and the warning its first statement carries.
+const (
+	DeductConcept = "repair-and-deduct"
+	DeductStage   = "Paying for a repair yourself"
+	DeductWarning = "repair-deduct-risk-evict"
+)
 
 // AskConcept is the question on how to ask for a repair. Its section opens
 // with a statement that tells the renter to ask in writing.

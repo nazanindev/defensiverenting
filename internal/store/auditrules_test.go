@@ -1582,3 +1582,49 @@ func TestAskInWriting(t *testing.T) {
 		}
 	}
 }
+
+// Repairs: the law on paying for a repair sits in the last section, a
+// statement that says no law was found does not, and the first statement
+// of the section carries the section's warning.
+func TestDeductSection(t *testing.T) {
+	const other = "If it is still not fixed"
+	stages := []string{"What your landlord has to fix", other, DeductStage}
+	sh := &TopicShape{Slug: "repairs-and-habitability", Questions: []ShapeQuestion{{Slug: DeductConcept, Question: "Can I fix it myself and take it off the rent?", Stage: other}}}
+	law := []QualityCitation{{SourceKind: "statute", Quote: "may repair", Locator: "§ 1942", Checked: true}}
+	guide := []QualityCitation{{SourceKind: "gov_guidance", Quote: "never", Checked: true}}
+	st := func(key, stage string, cs []QualityCitation) AuditStatement {
+		return AuditStatement{Key: key, Concept: DeductConcept, Stage: stage, Body: "The law sets a notice and a cost limit for this.", Citations: cs}
+	}
+	find := func(ss []AuditStatement, notes ...AuditNote) map[string]int {
+		in := AuditInput{Language: "en", PageKind: "playbook", Statements: ss, Notes: notes, Stages: stages, Shape: sh, Core: []AuditConcept{{Slug: DeductConcept}}}
+		out := map[string]int{}
+		for _, f := range PageAuditChecks(in) {
+			if !f.Hint && (f.Code == "question-stage" || f.Code == "tip-missing" || f.Code == "note-misplaced") {
+				out[f.Code]++
+			}
+		}
+		return out
+	}
+	warn := func(key string) AuditNote {
+		return AuditNote{Slug: DeductWarning, Kind: "page_note", Warns: "evict", StatementKey: key}
+	}
+	if got := find([]AuditStatement{st("a", DeductStage, law), st("b", DeductStage, law)}, warn("a")); len(got) != 0 {
+		t.Errorf("the law in the last section with the warning on its first statement: %v", got)
+	}
+	if got := find([]AuditStatement{st("a", other, law)}); got["question-stage"] != 1 {
+		t.Errorf("the law under the other heading: %v", got)
+	}
+	if got := find([]AuditStatement{st("a", DeductStage, law)}); got["tip-missing"] != 1 {
+		t.Errorf("the section with no warning: %v", got)
+	}
+	if got := find([]AuditStatement{st("a", DeductStage, law), st("b", DeductStage, law)}, warn("b")); got["tip-missing"] != 1 || got["note-misplaced"] != 1 {
+		t.Errorf("the warning on the second statement: %v", got)
+	}
+	nolaw := AuditNote{Slug: "no-law-guide-says", Kind: "page_note", StatementKey: "a", LinksHelp: true}
+	if got := find([]AuditStatement{st("a", other, guide)}, nolaw); got["question-stage"] != 0 || got["tip-missing"] != 0 {
+		t.Errorf("a no-law statement under the other heading: %v", got)
+	}
+	if got := find([]AuditStatement{st("a", DeductStage, guide)}, nolaw, warn("a")); got["question-stage"] != 1 {
+		t.Errorf("a no-law statement in the last section: %v", got)
+	}
+}
