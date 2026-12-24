@@ -1405,8 +1405,9 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 	// Where the road ends (decided 2026-12-20). The section that opens with
 	// a step before court also tells the renter that court is there, as the
 	// last and hardest step. Where the law of the place gives a remedy, a
-	// statement says so from its source. Where none does, the site's note
-	// sits under the first step: the site cannot say what a court will do.
+	// statement says so from its source, and the site's note sits under the
+	// first such statement (2026-12-23). Where none does, the note sits
+	// under the first step: the site cannot say what a court will do.
 	if sh := in.Shape; sh != nil && slices.ContainsFunc(sh.Advice, func(a ShapeAdvice) bool { return a.Slug == LastStepNote }) {
 		noteUnder := map[string]bool{}
 		for _, n := range in.Notes {
@@ -1448,9 +1449,16 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 			case court < 0 && noted < 0:
 				add(AuditActionable, "last-step-missing", step+1, false,
 					fmt.Sprintf("the section %q never tells the renter that court is there as the last step. Where a statute or ruling of this place says what a court can give, or that the renter may end the lease, add a statement on it from that source, after the first step. Where none does, attach the note %q under statement %d", q.Stage, LastStepNote, step+1))
-			case court >= 0 && noted >= 0:
+			case court >= 0 && noted < 0:
+				// A statement that sends the renter to court carries the
+				// warning too (decided 2026-12-23). Before, the note left
+				// the page once a statement named court from a source, so
+				// the pages that said most about court warned least.
+				add(AuditActionable, "last-step-missing", court+1, false,
+					fmt.Sprintf("statement %d tells the renter about going to court and no warning sits under it: attach the note %q under statement %d", court+1, LastStepNote, court+1))
+			case court >= 0 && noted != court:
 				add(AuditWarnings, "note-misplaced", noted+1, false,
-					fmt.Sprintf("the note %q sits under statement %d, and statement %d already tells the renter about court from a source: remove the note", LastStepNote, noted+1, court+1))
+					fmt.Sprintf("the note %q sits under statement %d, and statement %d is the first that tells the renter about court: move the note under statement %d (untip it and tip it there, in one change)", LastStepNote, noted+1, court+1, court+1))
 			}
 		}
 		if noteUnder[""] {
@@ -1502,7 +1510,10 @@ var awardOwedRe = regexp.MustCompile(`(?i)\b(court|judge) can (order|make) your 
 	`|\bmake your landlord pay you\b|\byou are owed \$[\d,]+|\blandlord owes (double|twice|triple|\d+ times)\b` +
 	// Found on Ohio's landlord entry page (2026-12-15): "you can ask a
 	// court for money to cover your losses".
-	`|\bask (a|the) (court|judge) for money\b|\bmoney to cover your (losses|costs)\b`)
+	`|\bask (a|the) (court|judge) for money\b|\bmoney to cover your (losses|costs)\b` +
+	// Found on Indiana's landlord entry page (2026-12-23): "the court may
+	// decide how much money is owed for harm done".
+	`|\b(court|judge) (may|can) decide how much money\b|\bhow much money is owed\b`)
 
 // ownMoney is the renter's own deposit or rent, described as money they can
 // get back: "return the deposit you can recover under the deposit law". The

@@ -1460,12 +1460,16 @@ func TestLastStepIsSaid(t *testing.T) {
 		t.Errorf("note under the first step: still flagged %v", got)
 	}
 	in.Statements = append(in.Statements, AuditStatement{Key: "d", Stage: stage, Body: "If your landlord breaks the entry rules, you can ask a court for money to cover your losses.", Citations: law})
-	if got := find("note-misplaced"); len(got) != 1 {
-		t.Errorf("a sourced court statement and the note: want the note removed, got %v", got)
+	if got := find("note-misplaced"); len(got) != 1 || got[0] != "c" {
+		t.Errorf("a sourced court statement, the note under the first step: want it moved, got %v", got)
 	}
 	in.Notes = nil
-	if got := find("last-step-missing"); len(got) != 0 {
-		t.Errorf("a sourced court statement: still flagged %v", got)
+	if got := find("last-step-missing"); len(got) != 1 || got[0] != "d" {
+		t.Errorf("a sourced court statement with no warning: want it flagged, got %v", got)
+	}
+	in.Notes = []AuditNote{{Slug: LastStepNote, Kind: "page_note", StatementKey: "d"}}
+	if got := append(find("last-step-missing"), find("note-misplaced")...); len(got) != 0 {
+		t.Errorf("the note under the court statement: still flagged %v", got)
 	}
 }
 
