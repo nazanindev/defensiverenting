@@ -88,7 +88,7 @@ const RESULT = {
     discarded: { type: 'integer' },
     left: { type: 'string', description: 'what still fails and what would fix it; empty when clean' },
     stuck_reason: { type: 'string', description: 'the reason recorded with `loop stuck`, if any' },
-    nolaw: { type: 'array', items: { type: 'string' }, description: 'research only: the concept slug of each question you proposed "no law found" for with `loop nolaw`' },
+    nolaw: { type: 'array', items: { type: 'string' }, description: 'research only: the concept slug of each question you proposed "no law found" for with `loop nolaw`, and of each finding that already waits for its second search (the page shows them in nolaw_waiting): list those too, so the second search runs' },
     nostep: { type: 'array', items: { type: 'string' }, description: 'research only: the concept slug of each question you proposed "the law sets no step" for with `loop nostep`' },
     rulings: { type: 'array', items: { type: 'object', properties: { ruling: { type: 'string' }, kept: { type: 'boolean' }, why: { type: 'string' } }, required: ['ruling', 'kept', 'why'] }, description: 'research on a short page only: every court ruling you looked at, kept on the page or thrown out, and the line of the test that decided it' },
   },
