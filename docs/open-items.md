@@ -119,6 +119,17 @@ A second agent could not confirm "no law found" for these, so they stay open que
 
 - **Suing in small claims court** (noted 2026-12-07). Almost every topic ends there: deposits, repairs, lockouts, move-out bills. A guide of its own, one page per state: where to file, the dollar limit, the fee, what to bring, collecting after you win. The note `sue-in-small-claims` carries no link until then. Once the guide is published, that note and the others that name small claims court link to it, not to a concept page.
 
+## Design to do
+
+- **A city-scoped ADR** (noted 2026-12-23). The present rule is one line of ADR-011 D5: a city page stands alone and repeats the state's law. That is not enough to decide the cases the page loop keeps meeting. The ADR should settle:
+  - When a city gets a page for a topic at all. Pittsburgh's landlord entry page has ten statements of Pennsylvania law and one of county law. It was published for now, with the question left open.
+  - What a city page holds when the city has little law of its own: the full state answer, a short page that points to the state page, or no page.
+  - How a county rule sits on a city page, and whether counties get pages.
+  - How a city page stays in step when the state page changes, since the same law is written twice.
+  - Laws that cover only one city but sit in state law (New York's lock law for cities of 325,000 or more, the Good Cause Eviction Law). They are off the state page today and need a clear home.
+  - The reverse rule, already decided 2026-12-17: a state page gives only statewide law.
+  - What the search data says about city pages, stated in words.
+
 ## How we work (agreed 2026-10-05)
 
 - A pilot and a rendered sample before any new phase scales.
