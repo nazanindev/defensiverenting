@@ -281,9 +281,9 @@ const SECTION_ASKS = {
     "\"Your locks\" answers: can I change my locks to keep my landlord out, and what must I do if I change them? A law that only helps a renter facing abuse from another person (a lock change the landlord must make, or a right to move out) does not answer it. A law on which locks the landlord must install, change or pay for, or on what a renter can do when the landlord has not (a wait, ending the lease, suing), does not answer it either: such a statement fails the section, and the fix is to take it out, not to reword it. One or two statements are enough here. A law that says the renter may not change a lock without the landlord's permission is the answer. The statement then says so and what it means for a renter whose landlord keeps coming in. It leaves out the cases where the law lets a renter fix or add a lock for another reason, and the section does not fail for that.",
   ],
   'repairs-and-habitability': [
-    "A section fails when its statements are true but about something else. Example: under \"Ask in writing\", a statement that says a renter may hold back rent does not say how to ask for a repair.",
+    "A section fails when its statements are true but about something else. Example: under \"How to ask your landlord for repairs\", a statement that says a renter may hold back rent does not say how to ask for a repair.",
     "\"What your landlord has to fix\" answers: what must my landlord keep working, and what counts as a problem they have to fix?",
-    "\"Ask in writing\" answers: how do I ask for the repair, and how long does my landlord get to fix it?",
+    "\"How to ask your landlord for repairs\" answers: how do I ask for the repair, and how long does my landlord get to fix it? Its first statement tells the renter to ask in writing. Where no law says the request is written, that statement is the site's own and cites only the site: that is allowed, and it passes.",
     "\"If it is still not fixed\" answers: what can I do next, can I hold back rent, and can I pay for the repair and take it off the rent? An inspection, a lawsuit, protection from retaliation and moving out belong here too. It passes when it answers the two rent questions, with the law or with a \"No law found.\" note, and gives the other options the page has.",
   ],
   'cant-pay-rent': [

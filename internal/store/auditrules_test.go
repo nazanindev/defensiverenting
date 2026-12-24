@@ -1541,3 +1541,44 @@ func TestWeakButForRuling(t *testing.T) {
 		t.Error("no ruling at all is the guide-alone case, not this one: want false")
 	}
 }
+
+// The section on asking for repairs opens by telling the renter to ask in
+// writing. The site's own statement may say it, and it answers no question.
+func TestAskInWriting(t *testing.T) {
+	const stage = "How to ask your landlord for repairs"
+	sh := &TopicShape{Slug: "repairs-and-habitability", Questions: []ShapeQuestion{{Slug: AskConcept, Question: "How do I ask for repairs?", Stage: stage}}}
+	law := []QualityCitation{{SourceKind: "statute", Quote: "after notice", Locator: "§ 1", Checked: true}}
+	site := []QualityCitation{{SourceKind: "editorial"}}
+	days := AuditStatement{Key: "a", Concept: AskConcept, Stage: stage, Body: "Your landlord has 14 days to fix the problem after you tell them.", Citations: law}
+	written := AuditStatement{Key: "b", Concept: AskConcept, Stage: stage, Body: "Tell your landlord about the problem in writing.", Citations: law}
+	ours := AuditStatement{Key: "c", Concept: AskConcept, Stage: stage, Body: AskInWritingExample, Citations: site}
+	fails := func(ss ...AuditStatement) bool {
+		in := AuditInput{Language: "en", Statements: ss, Shape: sh, Core: []AuditConcept{{Slug: AskConcept}}}
+		return slices.ContainsFunc(PageAuditChecks(in), func(f AuditFinding) bool { return f.Code == "ask-in-writing" })
+	}
+	if !fails(days) {
+		t.Error("a section that opens with the deadline passed")
+	}
+	if !fails(days, written) {
+		t.Error("a section that says in writing second passed")
+	}
+	if fails(written, days) {
+		t.Error("a section that opens with the law's written request failed")
+	}
+	if fails(ours, days) {
+		t.Error("a section that opens with the site's statement failed")
+	}
+	if !askStatement(ours) || askStatement(written) {
+		t.Error("askStatement: only the site's own statement is one")
+	}
+	// The site's statement alone leaves the question open.
+	in := AuditInput{Language: "en", Statements: []AuditStatement{ours}, Shape: sh, Core: []AuditConcept{{Slug: AskConcept}}}
+	if len(in.Gaps()) != 1 {
+		t.Errorf("gaps with only the site's statement = %d, want 1", len(in.Gaps()))
+	}
+	for _, f := range PageAuditChecks(AuditInput{Language: "en", Statements: []AuditStatement{ours, days}, Shape: sh, Core: []AuditConcept{{Slug: AskConcept}}}) {
+		if f.Stmt == 1 && !f.Hint && (f.Code == "below-tier" || f.Code == "nonprofit-alone" || f.Code == "note-misplaced" || f.Code == "advice-in-statement" || f.Code == "voice" || f.Code == "plainness") {
+			t.Errorf("the site's statement fails %s: %s", f.Code, f.Detail)
+		}
+	}
+}

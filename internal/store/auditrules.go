@@ -176,6 +176,7 @@ var shapePartOf = map[string]string{
 	"over-special":         PartSize,
 	"question-stage":       PartSize,
 	"stage-order":          PartSize,
+	"ask-in-writing":       PartSize,
 	"unstaged":             PartSize,
 	"long-page":            PartSize,
 }
@@ -206,7 +207,9 @@ type AuditConcept struct {
 func (in AuditInput) Gaps() []AuditConcept {
 	answered := map[string]bool{}
 	for _, s := range in.Statements {
-		if s.Concept != "" {
+		// The site's own word to ask in writing answers no question: the
+		// page still says what the law gives the landlord to do.
+		if s.Concept != "" && !askStatement(s) {
 			answered[s.Concept] = true
 		}
 	}
@@ -492,7 +495,7 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 	// audit says which warning is missing.
 	q := QualityInput{Language: in.Language, PageKind: in.PageKind, Warns: page.Warns}
 	for _, s := range in.Statements {
-		q.Statements = append(q.Statements, QualityStatement{Body: s.Body, Citations: s.Citations, SiteWords: noLawStatement(s)})
+		q.Statements = append(q.Statements, QualityStatement{Body: s.Body, Citations: s.Citations, SiteWords: noLawStatement(s) || askStatement(s)})
 	}
 	// A statement may rest on the state's own guide where two searches
 	// found no law (2026-12-09). The site's note that no law was found sits
@@ -1390,6 +1393,23 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 			}
 		}
 	}
+	// The section on asking for repairs opens by telling the renter to ask
+	// in writing, whether or not a law says the request must be written
+	// (decided 2026-12-23). Where the law says it, the statement cites the
+	// law. Where it does not, the site says it in a statement of its own.
+	if sh := in.Shape; sh != nil {
+		for _, q := range sh.Questions {
+			if q.Slug != AskConcept || q.Stage == "" {
+				continue
+			}
+			head := slices.IndexFunc(in.Statements, func(h AuditStatement) bool { return h.Stage == q.Stage })
+			if head < 0 || saysInWriting.MatchString(in.Statements[head].Body) {
+				continue
+			}
+			add(AuditActionable, "ask-in-writing", head+1, false,
+				fmt.Sprintf("the section %q opens with statement %d, which does not tell the renter to ask in writing. If a statement in the section already says so from its source, move it to the head of the section with an order move. If the quote of statement %d says the request is written, say so with a words move. If no source on the page says it, open the section with a statement of the site's own, in an add move that names ask-in-writing: concept %q, stage %q, one citation {\"kind\": \"editorial\"} with no quote, placed before statement %d. It tells the renter to ask in writing and says nothing about what the law requires. Write it in your own short plain words. An example: %q", q.Stage, head+1, head+1, q.Slug, q.Stage, head+1, AskInWritingExample))
+		}
+	}
 	// A statement on another topic's question (decided 2026-12-21). The
 	// shape says what is not here. The old drafts of some topics are full
 	// of it, and a statement could leave only to meet a cap, so a page of
@@ -1599,6 +1619,30 @@ func restsOnRuling(s AuditStatement) bool {
 		}
 	}
 	return rulings > 0
+}
+
+// AskConcept is the question on how to ask for a repair. Its section opens
+// with a statement that tells the renter to ask in writing.
+const AskConcept = "repair-request-in-writing"
+
+// AskInWritingExample shows an agent the site's own statement that opens
+// the section where no source on the page says the request is written.
+const AskInWritingExample = "Ask your landlord in writing to fix the problem. A letter, an email or a text all count. Say what is wrong and put the date on it."
+
+var saysInWriting = regexp.MustCompile(`(?i)\b(in writing|written (notice|request|letter)|a letter|write to your landlord)\b`)
+
+// askStatement says the statement is the site's own word to ask in
+// writing: it cites only the site, sits on the asking question and says so.
+func askStatement(s AuditStatement) bool {
+	if s.Concept != AskConcept || len(s.Citations) == 0 || !saysInWriting.MatchString(s.Body) {
+		return false
+	}
+	for _, c := range s.Citations {
+		if c.SourceKind != "editorial" {
+			return false
+		}
+	}
+	return true
 }
 
 // NoStepExample shows an agent the site's statement that opens a section

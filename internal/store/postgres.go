@@ -1013,11 +1013,13 @@ type keyChooser struct {
 // no longer has. A page written under the old headings is saved under the
 // new ones, so a revision of a live page opens and no statement loses its
 // place. Repairs (decided 2026-12-11): an inspection and moving out are
-// options a renter has when the landlord has not fixed the problem.
+// options a renter has when the landlord has not fixed the problem. The
+// asking section was renamed on 2026-12-23.
 var stageFolds = map[string]map[string]string{
 	"repairs-and-habitability": {
 		"Get your home inspected": "If it is still not fixed",
 		"Moving out":              "If it is still not fixed",
+		"Ask in writing":          "How to ask your landlord for repairs",
 	},
 }
 
