@@ -1866,7 +1866,11 @@ func leaveSection(ss []AuditStatement, stages []string) (home []int, first int) 
 		slices.ContainsFunc(ss, func(s AuditStatement) bool { return s.Stage == StageLeave })
 	if !hasSection {
 		for i, s := range ss {
-			if s.Stage != StageSpecial && renterEndsLease.MatchString(s.Body) {
+			// The statement that answers whether a renter can move out
+			// over an unsafe home is one too, in whichever words it says
+			// so: "you may move out" was missed (2026-12-24).
+			byQuestion := s.Concept == LeaveUnsafeConcept && leaveRight.MatchString(s.Body) && !leaveBar.MatchString(strings.TrimSpace(s.Body))
+			if s.Stage != StageSpecial && (renterEndsLease.MatchString(s.Body) || byQuestion) {
 				home = append(home, i)
 				if first < 0 {
 					first = i
@@ -1890,6 +1894,10 @@ func leaveSection(ss []AuditStatement, stages []string) (home []int, first int) 
 	}
 	return home, first
 }
+
+// LeaveUnsafeConcept is the question on moving out because the home is not
+// safe to live in.
+const LeaveUnsafeConcept = "constructive-eviction"
 
 // renterEndsLease is a statement that tells the renter they may end the
 // lease or move out early.

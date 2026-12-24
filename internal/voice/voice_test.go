@@ -835,3 +835,17 @@ func TestLint_policeNotesPass(t *testing.T) {
 		}
 	}
 }
+
+// "Hold back some or all rent" was missed by the rule (California, Repairs,
+// 2026-12-24): the eviction warning under it counted as an orphan.
+func TestNeedsWarningHoldBackSomeOrAllRent(t *testing.T) {
+	for _, body := range []string{
+		"If they do not make them in a reasonable time, you may hold back some or all rent.",
+		"You can hold back some or all of your rent.",
+		"You may withhold part of the rent.",
+	} {
+		if got := NeedsWarning("en", body); got != "evict" {
+			t.Errorf("NeedsWarning(%q) = %q, want evict", body, got)
+		}
+	}
+}

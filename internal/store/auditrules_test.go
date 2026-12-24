@@ -1657,3 +1657,18 @@ func TestDeductWarningPlacedBySection(t *testing.T) {
 		t.Errorf("only the section's warning on the page: %v", got)
 	}
 }
+
+// On a topic with no section for leaving, the statement that answers
+// whether a renter can move out over an unsafe home is where the leave
+// warning sits, in whichever words it says so.
+func TestLeaveSectionByQuestion(t *testing.T) {
+	ss := []AuditStatement{
+		{Key: "a", Concept: "rent-withholding", Body: "After you move out, your landlord sends the deposit."},
+		{Key: "b", Concept: LeaveUnsafeConcept, Body: "If they do not fix them in a reasonable time, you may move out."},
+		{Key: "c", Concept: LeaveUnsafeConcept, Body: "You cannot move out over a problem you caused."},
+	}
+	home, first := leaveSection(ss, []string{"If it is still not fixed"})
+	if first != 1 || !slices.Equal(home, []int{1}) {
+		t.Errorf("leaveSection = %v, %d; want [1], 1", home, first)
+	}
+}
