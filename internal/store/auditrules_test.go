@@ -1628,3 +1628,32 @@ func TestDeductSection(t *testing.T) {
 		t.Errorf("a no-law statement in the last section: %v", got)
 	}
 }
+
+// The warning of the repair and deduct section is placed only by its
+// section's rule: a statement on holding back rent above it does not pull
+// it up, and it does not stand in for that statement's own warning.
+func TestDeductWarningPlacedBySection(t *testing.T) {
+	const other = "If it is still not fixed"
+	stages := []string{other, DeductStage}
+	law := []QualityCitation{{SourceKind: "statute", Quote: "may", Locator: "§ 1942", Checked: true}}
+	hold := AuditStatement{Key: "h", Concept: "rent-withholding", Stage: other, Body: "You can hold back part or all of your rent if the problem is serious.", Citations: law}
+	fix := AuditStatement{Key: "d", Concept: DeductConcept, Stage: DeductStage, Body: "You can use repair and deduct only twice in any 12 months.", Citations: law}
+	codes := func(notes ...AuditNote) []string {
+		in := AuditInput{Language: "en", PageKind: "playbook", Statements: []AuditStatement{hold, fix}, Notes: notes, Stages: stages}
+		var out []string
+		for _, f := range PageAuditChecks(in) {
+			if !f.Hint && (f.Code == "note-misplaced" || f.Code == "warning-missing" || f.Code == "tip-missing" || f.Code == "note-orphan") {
+				out = append(out, fmt.Sprintf("%s@%d", f.Code, f.Stmt))
+			}
+		}
+		return out
+	}
+	deduct := AuditNote{Slug: DeductWarning, Kind: "page_note", Warns: "evict", StatementKey: "d"}
+	withhold := AuditNote{Slug: "withhold-risk-evict", Kind: "page_note", Warns: "evict", StatementKey: "h"}
+	if got := codes(deduct, withhold); len(got) != 0 {
+		t.Errorf("each warning under its own statement: %v", got)
+	}
+	if got := codes(deduct); !slices.Equal(got, []string{"warning-missing@1"}) {
+		t.Errorf("only the section's warning on the page: %v", got)
+	}
+}

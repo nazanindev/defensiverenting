@@ -745,17 +745,25 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 		add(auditGroupOf[c.Code], c.Code, c.Stmt, auditHints[c.Code], c.Detail)
 	}
 
+	evictElsewhere := slices.ContainsFunc(in.Notes, func(n AuditNote) bool { return n.Warns == "evict" && n.Slug != DeductWarning })
 	// Warnings. needs[i] is the risk statement i relies on the page to say.
 	needs := make([]string, len(in.Statements))
 	firstNeeding := map[string]int{} // risk -> 0-based statement
 	for i, s := range in.Statements {
 		w := voice.NeedsWarning(in.Language, s.Body)
 		needs[i] = w
+		// The section on paying for a repair has its own warning, placed
+		// by its own rule below. A statement in it asks for no other
+		// eviction warning, and its warning answers for no statement
+		// outside the section.
+		if w == "evict" && s.Stage == DeductStage && slices.Contains(in.Stages, DeductStage) {
+			w = ""
+		}
 		if w != "" {
 			if _, ok := firstNeeding[w]; !ok {
 				firstNeeding[w] = i
 			}
-			if !page.Warns[w] {
+			if !page.Warns[w] || (w == "evict" && !evictElsewhere) {
 				add(AuditWarnings, "warning-missing", i+1, false,
 					fmt.Sprintf("statement %d names a step whose risk the page never says (%s): attach the note", i+1, warnWords[w]))
 			}
@@ -886,6 +894,9 @@ func PageAuditChecks(in AuditInput) []AuditFinding {
 		}
 		if leaveNotes[n.Slug] && leaveFirst >= 0 {
 			continue // placed by the rule above
+		}
+		if n.Slug == DeductWarning {
+			continue // placed by the rule of its section
 		}
 		first, needed := firstNeeding[n.Warns]
 		// A statement that says the risk itself still counts as the note's
